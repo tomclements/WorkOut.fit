@@ -42,7 +42,8 @@ const LONGEVITY_ONLY_EXERCISE_IDS = new Set([
   "hip-hinge-dowel",
   "single-leg-rdl-supported",
   "banded-rdl",
-  "belt-squat"
+  "belt-squat",
+  "wall-sit"
 ]);
 
 const welcomeSection = document.getElementById('welcomeSection');

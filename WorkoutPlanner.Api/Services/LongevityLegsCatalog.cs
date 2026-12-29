@@ -20,7 +20,8 @@ public static class LongevityLegsCatalog
         "hip-hinge-dowel",
         "single-leg-rdl-supported",
         "banded-rdl",
-        "belt-squat"
+        "belt-squat",
+        "wall-sit"
     };
 
     public static bool IsLongevityOnly(string id) => LongevityOnlyExerciseIds.Contains(id);
@@ -48,7 +49,7 @@ public static class LongevityLegsCatalog
             ["squat"] = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase)
             {
                 [ShoulderLimitation] = new[] { "goblet-squat", "kettlebell-goblet-squat", "leg-press", "bodyweight-box-squat" },
-                [KneeLimitation] = new[] { "bodyweight-box-squat", "leg-press" },
+                [KneeLimitation] = new[] { "bodyweight-box-squat", "leg-press", "wall-sit" },
                 [LowerBackLimitation] = new[] { "leg-press", "goblet-squat", "bodyweight-box-squat" },
                 [NoEquipmentLimitation] = new[] { "bodyweight-box-squat", "bodyweight-squat" }
             },
@@ -88,7 +89,8 @@ public static class LongevityLegsCatalog
         "seated-calf-raise-bodyweight",
         "single-leg-glute-bridge",
         "butt-lift-bridge",
-        "assisted-step-up"
+        "assisted-step-up",
+        "wall-sit"
     };
 
     public static readonly IReadOnlyDictionary<string, IReadOnlyList<string>> Ladders =

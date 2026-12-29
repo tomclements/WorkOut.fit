@@ -187,6 +187,22 @@ public class LongevityLegsCatalogTests
         }
     }
 
+    [Theory]
+    [InlineData("knee")]
+    [InlineData("patellar")]
+    public void Resolve_WallSitWithMatchingRehab_ReturnsWallSit(string area)
+    {
+        var pick = Resolve(
+            "squat",
+            pool: new[] { Find("wall-sit") },
+            restrictions: new[] { area },
+            rehab: new[] { area });
+
+        Assert.NotNull(pick.Exercise);
+        Assert.Equal("wall-sit", pick.Exercise!.Id);
+        Assert.NotNull(pick.RegressionReason);
+    }
+
     [Fact]
     public void Resolve_KneeSafeBypass_DoesNotIgnoreNonKneeTags()
     {

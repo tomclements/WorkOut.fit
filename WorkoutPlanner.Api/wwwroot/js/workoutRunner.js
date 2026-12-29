@@ -54,7 +54,8 @@ const LONGEVITY_ONLY_EXERCISE_IDS = new Set([
   "hip-hinge-dowel",
   "single-leg-rdl-supported",
   "banded-rdl",
-  "belt-squat"
+  "belt-squat",
+  "wall-sit"
 ]);
 
 if (!QuitWorkout) {
@@ -1377,6 +1378,22 @@ function estimateDayMinutes(day) {
   return Math.max(1, Math.round(secs / 60));
 }
 
+function dayExerciseEditControls(day, index, workingCount) {
+  const ex = day.exercises[index];
+  if (!ex || isMobilityExercise(ex)) return '';
+  const canMoveUp = index > 0 && !isMobilityExercise(day.exercises[index - 1]);
+  const canMoveDown = index + 1 < day.exercises.length && !isMobilityExercise(day.exercises[index + 1]);
+  const canRemove = workingCount > 1;
+  const moveClass = 'day-exercise-edit day-exercise-move min-h-[2.75rem] min-w-[2.75rem] px-3 py-2 rounded-md border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 font-semibold touch-manipulation';
+  return `<div class="mt-2 flex flex-wrap items-center gap-2">
+    <button type="button" onclick="openSwapPicker(${index}, 'previewSwapPicker')" class="day-exercise-edit min-h-[2.75rem] px-4 py-2 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold touch-manipulation">Swap</button>
+    <button type="button" onclick="moveDayExercise(${index}, -1)" ${canMoveUp ? '' : 'disabled'} aria-label="Move ${escapeHtmlRunner(ex.name)} up" class="${moveClass} ${canMoveUp ? '' : 'opacity-40 cursor-not-allowed'}">&uarr;</button>
+    <button type="button" onclick="moveDayExercise(${index}, 1)" ${canMoveDown ? '' : 'disabled'} aria-label="Move ${escapeHtmlRunner(ex.name)} down" class="${moveClass} ${canMoveDown ? '' : 'opacity-40 cursor-not-allowed'}">&darr;</button>
+    <button type="button" onclick="removeDayExercise(${index})" ${canRemove ? '' : 'disabled'} class="day-exercise-edit min-h-[2.75rem] px-4 py-2 rounded-md border border-red-200 bg-white hover:bg-red-50 text-red-700 text-xs font-semibold touch-manipulation ${canRemove ? '' : 'opacity-40 cursor-not-allowed'}">Remove</button>
+  </div>
+  <div id="previewSwapPicker-${index}" class="hidden mt-2 space-y-2"></div>`;
+}
+
 async function ensurePreviewCache() {
   if (previewCache) return previewCache;
   if (previewCachePromise) return previewCachePromise;
@@ -1424,6 +1441,7 @@ async function _renderDayPreviewInner() {
 
   const unit = getRunnerWeightUnit();
   let anyWeightField = false;
+  const workingCount = (day.exercises || []).filter(ex => !isMobilityExercise(ex)).length;
   const rows = (day.exercises || []).map((ex, i) => {
     const phase = (ex.phase || 'work').toLowerCase();
     const isWarmCool = phase === 'warmup' || phase === 'cooldown';
@@ -1480,11 +1498,12 @@ async function _renderDayPreviewInner() {
         </div>`;
         })()
       : '';
-    return `<div>
+    return `<div class="border-b border-gray-100 pb-3 mb-2 last:border-0">
       <div class="flex items-start justify-between gap-2">
         <span class="min-w-0">${tag} ${escapeHtmlRunner(ex.name)}</span>
         <span class="text-gray-600 shrink-0 whitespace-nowrap">${detail}</span>
       </div>
+      ${dayExerciseEditControls(day, i, workingCount)}
       ${weightRow}
     </div>`;
   }).join('');
@@ -1687,7 +1706,7 @@ function swapCardHtml(ex, index, unit) {
   </div>`;
 }
 
-function swapAlternatives(ex) {
+function swapAlternatives(ex, exercises) {
   if (!previewCache) return [];
   const exPrimary = (ex.primary || []).map(p => p.toLowerCase());
   const criteria = currentPlan?.criteria || {};
@@ -1695,7 +1714,7 @@ function swapAlternatives(ex) {
   const restrictions = (criteria.restrictions || []).map(r => r.toLowerCase());
   const rehabAreas = (criteria.rehab || []).map(r => r.toLowerCase());
   const levelNum = { beginner: 1, intermediate: 2, advanced: 3 }[criteria.level] || 1;
-  const usedIds = new Set((previewSelectedDay()?.exercises || []).map(e => e.id));
+  const usedIds = new Set((exercises || previewSelectedDay()?.exercises || []).map(e => e.id));
   // Rehab-to-mechanics mapping (mirrors InjuryRules.RehabToMechanics on the server)
   const rehabToMechanics = { shoulder: ['rotator-cuff'], knee: ['patellar'], 'rotator-cuff': ['rotator-cuff'], patellar: ['patellar'] };
   function matchesRehab(c) {
@@ -1724,11 +1743,11 @@ function swapAlternatives(ex) {
   }).slice(0, 8);
 }
 
-function openSwapPicker(index) {
+function openSwapPicker(index, pickerPrefix = 'swapPicker') {
   const day = previewSelectedDay();
   const ex = day?.exercises?.[index];
-  const picker = document.getElementById('swapPicker-' + index);
-  if (!ex || !picker) return;
+  const picker = document.getElementById(pickerPrefix + '-' + index);
+  if (!ex || isMobilityExercise(ex) || !picker) return;
   if (!picker.classList.contains('hidden')) {
     picker.classList.add('hidden');
     return;
@@ -1738,40 +1757,104 @@ function openSwapPicker(index) {
     picker.innerHTML = '<p class="text-xs text-gray-500">No compatible alternatives found.</p>';
   } else {
     picker.innerHTML = alts.map(a => `
-      <button onclick="swapDayExercise(${index}, '${escapeHtmlRunner(a.id)}')" class="w-full text-left text-xs bg-gray-50 hover:bg-blue-50 border border-gray-200 rounded-md px-2 py-1.5 touch-manipulation">
+      <button type="button" onclick="swapDayExercise(${index}, '${escapeHtmlRunner(a.id)}')" class="w-full text-left text-sm bg-gray-50 hover:bg-blue-50 border border-gray-200 rounded-md px-3 py-3 min-h-[2.75rem] touch-manipulation">
         ${escapeHtmlRunner(a.name)}
       </button>`).join('');
   }
   picker.classList.remove('hidden');
 }
 
-function swapDayExercise(index, newId) {
-  const day = previewSelectedDay();
-  const cat = previewCache && previewCache[newId];
-  if (!day || !cat || !day.exercises[index]) return;
-  const old = day.exercises[index];
-  day.exercises[index] = {
+function capturePreviewWorkingWeights(day) {
+  if (!day) return;
+  const unit = getRunnerWeightUnit();
+  document.querySelectorAll('[data-working-weight-index]').forEach(input => {
+    const index = parseInt(input.getAttribute('data-working-weight-index'), 10);
+    const ex = day.exercises[index];
+    if (!ex || input.getAttribute('data-exercise-id') !== ex.id) return;
+    ex.workingWeightKg = displayWeightToKg(input.value, unit);
+  });
+}
+
+function swappedExercise(old, cat, useNewPrescription = false) {
+  const workDuration = useNewPrescription
+    ? (cat.workDuration || 30)
+    : (old.workDuration || cat.workDuration || 30);
+  return {
     ...old,
     id: cat.id,
     name: cat.name,
+    equipment: cat.equipment || old.equipment || [],
     slot: cat.slot || old.slot,
     primary: cat.primary || old.primary,
     secondary: cat.secondary || old.secondary,
+    isTimeBased: cat.isTimeBased ?? old.isTimeBased,
+    mechanics: cat.mechanics || old.mechanics,
     demoUrl: cat.demoUrl,
     imageUrl: cat.imageUrl,
     demoAnimUrl: `/demos/${cat.id}.webp`,
-    rest: old.rest || cat.restSec || 60,
-    workDuration: old.workDuration || cat.workDuration || 30,
-    repsDisplay: old.repsDisplay || (cat.repsMin ? `${cat.repsMin}-${cat.repsMax}` : '')
+    rest: useNewPrescription ? (cat.restSec || old.rest || 60) : (old.rest || cat.restSec || 60),
+    workDuration,
+    repsDisplay: useNewPrescription
+      ? (cat.isTimeBased ? `${workDuration}s` : (cat.repsMin ? `${cat.repsMin}-${cat.repsMax}` : ''))
+      : (old.repsDisplay || (cat.repsMin ? `${cat.repsMin}-${cat.repsMax}` : ''))
   };
+}
+
+function persistDayExerciseEdit(day) {
   day.estimatedMinutes = estimateDayMinutes(day);
-  // Persist swap back to the local plan so it survives a reload
   try {
     localStorage.setItem('workoutPlan', JSON.stringify(currentPlan));
   } catch { /* ignore */ }
-  if (typeof showToast === 'function') showToast(`Swapped to ${cat.name}`, 'success');
+}
+
+function refreshDayExerciseEdit() {
+  const analyzeModal = document.getElementById('analyzeModal');
+  const analyzeWasOpen = analyzeModal && !analyzeModal.classList.contains('hidden');
   renderDayPreview();
-  openAnalyze();
+  if (analyzeWasOpen) openAnalyze();
+}
+
+function swapDayExercise(index, newId) {
+  const day = previewSelectedDay();
+  const cat = previewCache && previewCache[newId];
+  const old = day?.exercises?.[index];
+  if (!day || !cat || !old || isMobilityExercise(old)) return false;
+  capturePreviewWorkingWeights(day);
+  day.exercises[index] = swappedExercise(old, cat);
+  persistDayExerciseEdit(day);
+  if (typeof showToast === 'function') showToast(`Swapped to ${cat.name}`, 'success');
+  refreshDayExerciseEdit();
+  return true;
+}
+
+function removeDayExercise(index) {
+  const day = previewSelectedDay();
+  const old = day?.exercises?.[index];
+  if (!day || !old || isMobilityExercise(old)) return false;
+  if (day.exercises.filter(ex => !isMobilityExercise(ex)).length <= 1) {
+    if (typeof showToast === 'function') showToast('Keep at least one working exercise.', 'info');
+    return false;
+  }
+  capturePreviewWorkingWeights(day);
+  day.exercises.splice(index, 1);
+  persistDayExerciseEdit(day);
+  refreshDayExerciseEdit();
+  return true;
+}
+
+function moveDayExercise(index, direction) {
+  const day = previewSelectedDay();
+  const target = index + direction;
+  const old = day?.exercises?.[index];
+  const other = day?.exercises?.[target];
+  if (!day || !old || !other || (direction !== -1 && direction !== 1)
+      || isMobilityExercise(old) || isMobilityExercise(other)) return false;
+  capturePreviewWorkingWeights(day);
+  day.exercises[index] = other;
+  day.exercises[target] = old;
+  persistDayExerciseEdit(day);
+  refreshDayExerciseEdit();
+  return true;
 }
 
 function closeAnalyzeModal() {
@@ -2378,14 +2461,107 @@ function resumeWorkout(opts = {}) {
   requestWakeLock({ allowNoSleepVideo: !opts.fromVisibility }).catch(() => {});
 }
 
+function runningPlanDay() {
+  if (selectedDay && Array.isArray(selectedDay.exercises)) return selectedDay;
+  if (!currentPlan || selectedWeek == null) return previewSelectedDay();
+  const week = (currentPlan.plan || []).find(w => w.week === selectedWeek);
+  const day = week?.days?.find(d => (d.dayIndex ?? d.DayIndex) === selectedDayIndex);
+  return day || previewSelectedDay();
+}
+
+function pausedSwapElements() {
+  const prefix = phase === 'rest' ? 'restPaused' : 'paused';
+  return {
+    button: document.getElementById(prefix + 'SwapExerciseBtn'),
+    picker: document.getElementById(prefix + 'SwapPicker'),
+    alternatives: document.getElementById(prefix + 'SwapAlternatives')
+  };
+}
+
+function openPausedSwapPicker() {
+  const ex = currentExercise();
+  if (!isPaused || (phase !== 'work' && phase !== 'rest') || !ex || isMobilityExercise(ex)) return;
+  const { button, picker, alternatives } = pausedSwapElements();
+  if (!picker || !alternatives) return;
+  const alts = swapAlternatives(ex, sessionExercises);
+  alternatives.innerHTML = alts.length ? alts.map(a => `
+    <button type="button" onclick="swapPausedExercise('${escapeHtmlRunner(a.id)}')" class="w-full text-left bg-gray-50 hover:bg-blue-50 border border-gray-200 rounded-md px-4 py-3 touch-manipulation">
+      <span class="block font-semibold text-gray-900">${escapeHtmlRunner(a.name)}</span>
+      <span class="block text-xs text-gray-500">${workSeconds(a)}s work · ${a.restSec || 45}s rest</span>
+    </button>`).join('')
+    : '<p class="text-sm text-gray-500">No compatible alternatives found.</p>';
+  picker.classList.remove('hidden');
+  if (button) button.classList.add('hidden');
+}
+
+function closePausedSwapPicker() {
+  const { button, picker } = pausedSwapElements();
+  const ex = currentExercise();
+  if (picker) picker.classList.add('hidden');
+  if (button && isPaused && ex && !isMobilityExercise(ex)) button.classList.remove('hidden');
+}
+
+function swapPausedExercise(newId) {
+  const old = currentExercise();
+  const cat = previewCache && previewCache[newId];
+  if (!isPaused || (phase !== 'work' && phase !== 'rest') || !old || !cat || isMobilityExercise(old)) return false;
+  if (!swapAlternatives(old, sessionExercises).some(a => a.id === newId)) return false;
+
+  const replacement = swappedExercise(old, cat, true);
+  replacement.sets = Math.max(1, parseInt(replacement.sets, 10) || 1);
+  currentSetIndex = Math.max(0, Math.min(currentSetIndex, replacement.sets - 1));
+  // Sets already passed in this slot stay skipped; only remaining sets use the new move.
+  replacement.completedSets = Array.from({ length: currentSetIndex }, () => ({ reps: 0, durationSeconds: 0 }));
+
+  const day = runningPlanDay();
+  if (day?.exercises?.[currentExerciseIndex]?.id === old.id) {
+    day.exercises[currentExerciseIndex] = swappedExercise(day.exercises[currentExerciseIndex], cat, true);
+    persistDayExerciseEdit(day);
+  }
+  sessionExercises[currentExerciseIndex] = replacement;
+
+  if (phase === 'work') {
+    phaseDurationSeconds = workSeconds(replacement);
+    phaseStartTime = pauseStartTime || Date.now();
+    pauseAccumulatedMs = 0;
+    elapsedPhaseSeconds = 0;
+    fillExerciseHeader(replacement);
+    if (timerDisplayEl) timerDisplayEl.textContent = formatTime(phaseDurationSeconds);
+    updatePhaseProgressBar(workProgressBar, phaseDurationSeconds, phaseDurationSeconds);
+    fillUpNext(workNextNameEl);
+    updateProgress();
+  } else {
+    if (nextExerciseNameEl) nextExerciseNameEl.textContent = replacement.name;
+    fillRestCoaching(replacement);
+    fillRoundBadges(replacement);
+    fillRestLongevityCue(replacement);
+    fillUpNext(restNextNameEl);
+  }
+
+  updatePauseUI();
+  saveSessionState();
+  if (typeof showToast === 'function') showToast(`Swapped to ${cat.name}`, 'success');
+  return true;
+}
+
 function updatePauseUI() {
   const pausedOverlay = document.getElementById('pausedOverlay');
   const restPausedOverlay = document.getElementById('restPausedOverlay');
   const pauseBtn = document.getElementById('pauseBtn');
+  const ex = currentExercise();
 
   if (pausedOverlay) pausedOverlay.classList.toggle('hidden', !isPaused);
   if (restPausedOverlay) restPausedOverlay.classList.toggle('hidden', !isPaused);
   if (pauseBtn) pauseBtn.classList.toggle('hidden', isPaused);
+
+  ['paused', 'restPaused'].forEach(prefix => {
+    const name = document.getElementById(prefix + 'ExerciseName');
+    const button = document.getElementById(prefix + 'SwapExerciseBtn');
+    const picker = document.getElementById(prefix + 'SwapPicker');
+    if (name) name.textContent = ex ? ex.name : '';
+    if (button) button.classList.toggle('hidden', !isPaused || !ex || isMobilityExercise(ex));
+    if (picker) picker.classList.add('hidden');
+  });
 
   const demoViewTimerLabel = document.getElementById('demoViewTimerLabel');
   if (demoViewTimerLabel) {
