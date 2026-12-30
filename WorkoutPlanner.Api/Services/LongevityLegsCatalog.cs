@@ -20,8 +20,7 @@ public static class LongevityLegsCatalog
         "hip-hinge-dowel",
         "single-leg-rdl-supported",
         "banded-rdl",
-        "belt-squat",
-        "wall-sit"
+        "belt-squat"
     };
 
     public static bool IsLongevityOnly(string id) => LongevityOnlyExerciseIds.Contains(id);
@@ -36,7 +35,7 @@ public static class LongevityLegsCatalog
     public static readonly IReadOnlyDictionary<string, IReadOnlyList<string>> EquivalenceGroups =
         new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase)
         {
-            ["squat"] = new[] { "goblet-squat", "kettlebell-goblet-squat", "dumbbell-squat-to-a-bench", "leg-press", "box-squat" },
+            ["squat"] = new[] { "goblet-squat", "kettlebell-goblet-squat", "dumbbell-squat-to-a-bench", "leg-press", "box-squat", "wall-sit" },
             ["hinge"] = new[] { "db-romanian-deadlift", "romanian-deadlift", "stiff-legged-dumbbell-deadlift" },
             ["calf"] = new[] { "standing-dumbbell-calf-raise", "standing-calf-raises", "smith-machine-calf-raise" },
             ["lunge"] = new[] { "dumbbell-rear-lunge", "split-squat-with-dumbbells", "db-lunge" },
@@ -49,7 +48,7 @@ public static class LongevityLegsCatalog
             ["squat"] = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase)
             {
                 [ShoulderLimitation] = new[] { "goblet-squat", "kettlebell-goblet-squat", "leg-press", "bodyweight-box-squat" },
-                [KneeLimitation] = new[] { "bodyweight-box-squat", "leg-press", "wall-sit" },
+                [KneeLimitation] = new[] { "bodyweight-box-squat", "leg-press" },
                 [LowerBackLimitation] = new[] { "leg-press", "goblet-squat", "bodyweight-box-squat" },
                 [NoEquipmentLimitation] = new[] { "bodyweight-box-squat", "bodyweight-squat" }
             },
@@ -89,8 +88,7 @@ public static class LongevityLegsCatalog
         "seated-calf-raise-bodyweight",
         "single-leg-glute-bridge",
         "butt-lift-bridge",
-        "assisted-step-up",
-        "wall-sit"
+        "assisted-step-up"
     };
 
     public static readonly IReadOnlyDictionary<string, IReadOnlyList<string>> Ladders =

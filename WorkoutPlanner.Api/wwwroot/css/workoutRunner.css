@@ -987,6 +987,22 @@ body.rest-phase #restPausedOverlay:not(.hidden) button {
   border-radius: 1rem !important;
 }
 
+body.work-phase #pausedOverlay:not(.hidden) #pausedSwapPicker .swap-alternative,
+body.rest-phase #restPausedOverlay:not(.hidden) #restPausedSwapPicker .swap-alternative {
+  min-height: 2.75rem !important;
+  font-size: 1.125rem !important;
+  padding: 0.625rem 0.75rem !important;
+  border-radius: 0.5rem !important;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#pausedSwapAlternatives,
+#restPausedSwapAlternatives {
+  min-width: 0;
+  max-width: 100%;
+}
+
 body.quit-sheet-open #pausedOverlay:not(.hidden),
 body.quit-sheet-open #restPausedOverlay:not(.hidden) {
   display: none !important;

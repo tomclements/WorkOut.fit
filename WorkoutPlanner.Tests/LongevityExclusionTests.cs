@@ -156,4 +156,43 @@ public class LongevityExclusionTests : IClassFixture<TestWebApplicationFactory>
                     $"{name}: exercise id '{id}' is reserved for Longevity Legs and should not appear in general plans."));
         }
     }
+
+    [Fact]
+    public async Task GeneralPlan_CanSelectWallSit_AndStillRespectsKneeRestrictions()
+    {
+        var request = new PlanRequest
+        {
+            Weeks = 1,
+            DaysPerWeek = 5,
+            WorkoutDays = new List<int> { 0, 1, 2, 3, 4 },
+            SessionMinutes = 20,
+            Equipment = new List<string> { "bodyweight" },
+            Split = "bro-split",
+            Goal = "hypertrophy",
+            Level = "beginner",
+            IncludeWarmup = false,
+            IncludeCooldown = false,
+            Restrictions = new List<string>(),
+            Rehab = new List<string>(),
+            MixMode = "strength"
+        };
+
+        var found = false;
+        for (var seed = 1; seed <= 20 && !found; seed++)
+        {
+            request.Seed = seed;
+            var response = await _client.PostAsJsonAsync("/api/plan", request);
+            response.EnsureSuccessStatusCode();
+            var result = await response.Content.ReadFromJsonAsync<PlanResponse>();
+            found = result!.Plan.SelectMany(w => w.Days).SelectMany(d => d.Exercises).Any(e => e.Id == "wall-sit");
+        }
+        Assert.True(found, "Wall Sit should be in the general bodyweight legs pool, not longevity-only.");
+
+        request.Restrictions = new List<string> { "knee" };
+        request.Rehab = new List<string> { "knee" };
+        var restrictedResponse = await _client.PostAsJsonAsync("/api/plan", request);
+        restrictedResponse.EnsureSuccessStatusCode();
+        var restricted = await restrictedResponse.Content.ReadFromJsonAsync<PlanResponse>();
+        Assert.DoesNotContain(restricted!.Plan.SelectMany(w => w.Days).SelectMany(d => d.Exercises), e => e.Id == "wall-sit");
+    }
 }

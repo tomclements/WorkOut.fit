@@ -54,8 +54,7 @@ const LONGEVITY_ONLY_EXERCISE_IDS = new Set([
   "hip-hinge-dowel",
   "single-leg-rdl-supported",
   "banded-rdl",
-  "belt-squat",
-  "wall-sit"
+  "belt-squat"
 ]);
 
 if (!QuitWorkout) {
@@ -137,6 +136,8 @@ let previewCachePromise = null;
 let lastLoads = null;         // { exerciseId: kg } from most recent session
 let lastLoadsFetchPromise = null;  // dedup: track in-flight fetch
 let previewRenderInFlight = false; // guard: avoid concurrent preview renders
+let planEditSaveQueue = Promise.resolve();
+let sessionSourceDaySignature = null;
 
 const setupScreen = document.getElementById('setupScreen');
 const activeScreen = document.getElementById('activeScreen');
@@ -261,6 +262,10 @@ document.addEventListener('DOMContentLoaded', () => {
   wire(byId('pauseBtn'), 'click', () => pauseWorkout(false));
   wire(byId('resumeWorkoutBtn'), 'click', resumeWorkout);
   wire(byId('restResumeWorkoutBtn'), 'click', resumeWorkout);
+  wire(byId('pausedSwapExerciseBtn'), 'click', openPausedSwapPicker);
+  wire(byId('restPausedSwapExerciseBtn'), 'click', openPausedSwapPicker);
+  wire(byId('pausedSwapCancelBtn'), 'click', closePausedSwapPicker);
+  wire(byId('restPausedSwapCancelBtn'), 'click', closePausedSwapPicker);
   wire(byId('volumeSlider'), 'input', onVolumeChange);
   wire(byId('volumeSlider'), 'change', onVolumeChange);
   wire(window, 'beforeunload', handleBeforeUnload);
@@ -1386,12 +1391,27 @@ function dayExerciseEditControls(day, index, workingCount) {
   const canRemove = workingCount > 1;
   const moveClass = 'day-exercise-edit day-exercise-move min-h-[2.75rem] min-w-[2.75rem] px-3 py-2 rounded-md border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 font-semibold touch-manipulation';
   return `<div class="mt-2 flex flex-wrap items-center gap-2">
-    <button type="button" onclick="openSwapPicker(${index}, 'previewSwapPicker')" class="day-exercise-edit min-h-[2.75rem] px-4 py-2 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold touch-manipulation">Swap</button>
-    <button type="button" onclick="moveDayExercise(${index}, -1)" ${canMoveUp ? '' : 'disabled'} aria-label="Move ${escapeHtmlRunner(ex.name)} up" class="${moveClass} ${canMoveUp ? '' : 'opacity-40 cursor-not-allowed'}">&uarr;</button>
-    <button type="button" onclick="moveDayExercise(${index}, 1)" ${canMoveDown ? '' : 'disabled'} aria-label="Move ${escapeHtmlRunner(ex.name)} down" class="${moveClass} ${canMoveDown ? '' : 'opacity-40 cursor-not-allowed'}">&darr;</button>
-    <button type="button" onclick="removeDayExercise(${index})" ${canRemove ? '' : 'disabled'} class="day-exercise-edit min-h-[2.75rem] px-4 py-2 rounded-md border border-red-200 bg-white hover:bg-red-50 text-red-700 text-xs font-semibold touch-manipulation ${canRemove ? '' : 'opacity-40 cursor-not-allowed'}">Remove</button>
+    <button type="button" id="previewSwapBtn-${index}" data-preview-action="swap" data-exercise-index="${index}" class="day-exercise-edit min-h-[2.75rem] px-4 py-2 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold touch-manipulation">Swap</button>
+    <button type="button" id="previewMoveUpBtn-${index}" data-preview-action="move" data-exercise-index="${index}" data-direction="-1" ${canMoveUp ? '' : 'disabled'} aria-label="Move ${escapeHtmlRunner(ex.name)} up" class="${moveClass} ${canMoveUp ? '' : 'opacity-40 cursor-not-allowed'}">&uarr;</button>
+    <button type="button" id="previewMoveDownBtn-${index}" data-preview-action="move" data-exercise-index="${index}" data-direction="1" ${canMoveDown ? '' : 'disabled'} aria-label="Move ${escapeHtmlRunner(ex.name)} down" class="${moveClass} ${canMoveDown ? '' : 'opacity-40 cursor-not-allowed'}">&darr;</button>
+    <button type="button" id="previewRemoveBtn-${index}" data-preview-action="remove" data-exercise-index="${index}" ${canRemove ? '' : 'disabled'} class="day-exercise-edit min-h-[2.75rem] px-4 py-2 rounded-md border border-red-200 bg-white hover:bg-red-50 text-red-700 text-xs font-semibold touch-manipulation ${canRemove ? '' : 'opacity-40 cursor-not-allowed'}">Remove</button>
   </div>
   <div id="previewSwapPicker-${index}" class="hidden mt-2 space-y-2"></div>`;
+}
+
+function wirePreviewEditControls(moves) {
+  if (!moves || moves._editControlsWired) return;
+  moves._editControlsWired = true;
+  moves.addEventListener('click', event => {
+    const button = event.target.closest('[data-preview-action]');
+    if (!button || button.disabled) return;
+    const index = parseInt(button.getAttribute('data-exercise-index'), 10);
+    if (!Number.isFinite(index)) return;
+    const action = button.getAttribute('data-preview-action');
+    if (action === 'swap') openSwapPicker(index, 'previewSwapPicker');
+    if (action === 'move') moveDayExercise(index, parseInt(button.getAttribute('data-direction'), 10));
+    if (action === 'remove') removeDayExercise(index);
+  });
 }
 
 async function ensurePreviewCache() {
@@ -1467,6 +1487,9 @@ async function _renderDayPreviewInner() {
     if (showWeight) anyWeightField = true;
     const weightRow = showWeight
       ? (() => {
+          const hasSavedWeight = Object.prototype.hasOwnProperty.call(ex, 'workingWeightKg');
+          const initialKg = hasSavedWeight ? ex.workingWeightKg : lastLoads?.[ex.id];
+          const initialValue = formatWorkingWeightInput(initialKg, unit);
           let hint = '';
           if (lastLoads && typeof lastLoads === 'object') {
             const lastKg = lastLoads[ex.id];
@@ -1490,6 +1513,8 @@ async function _renderDayPreviewInner() {
             <input id="workingWeight-${i}" type="number" inputmode="decimal" min="0" step="0.5"
               data-working-weight-index="${i}"
               data-exercise-id="${escapeHtmlRunner(ex.id)}"
+              data-working-weight-explicit="${hasSavedWeight}"
+              value="${escapeHtmlRunner(initialValue)}"
               class="runner-weight-input border border-gray-300 rounded-md px-2 py-1.5 text-sm"
               placeholder="\u2014" aria-label="Working weight for ${escapeHtmlRunner(ex.name)}" />
             <span class="text-xs text-gray-500">${escapeHtmlRunner(unit)}</span>
@@ -1520,6 +1545,7 @@ async function _renderDayPreviewInner() {
       </div>`
     : '';
   moves.innerHTML = (rows || '<p class="text-sm text-gray-500">No moves in this day.</p>') + hint + unitToggle;
+  wirePreviewEditControls(moves);
 
   if (anyWeightField) {
     moves.querySelectorAll('[data-runner-unit]').forEach(btn => {
@@ -1545,6 +1571,13 @@ async function _renderDayPreviewInner() {
     input.addEventListener('input', () => {
       input.style.boxShadow = '';
       input.removeAttribute('aria-invalid');
+      input.setAttribute('data-working-weight-explicit', 'true');
+      const day = previewSelectedDay();
+      const index = parseInt(input.getAttribute('data-working-weight-index'), 10);
+      const ex = day?.exercises?.[index];
+      if (ex && input.getAttribute('data-exercise-id') === ex.id) {
+        ex.workingWeightKg = displayWeightToKg(input.value, getRunnerWeightUnit());
+      }
     });
   });
 
@@ -1570,33 +1603,28 @@ async function _renderDayPreviewInner() {
   if (preview) preview.classList.remove('hidden');
 }
 
+function formatWorkingWeightInput(kg, unit = getRunnerWeightUnit()) {
+  if (kg == null || !(Number(kg) > 0)) return '';
+  const display = unit === 'lb' ? Math.round(Number(kg) * 2.20462 * 10) / 10 : Number(kg);
+  const decimals = unit === 'lb' ? 1 : (Number.isInteger(display) ? 0 : 2);
+  return display.toFixed(decimals).replace(/\.0+$/, '').replace(/(\.\d)0+$/, '$1');
+}
+
 function applyLastLoads() {
   if (!lastLoads || typeof lastLoads !== 'object') return;
   const unit = getRunnerWeightUnit();
   document.querySelectorAll('[data-working-weight-index]').forEach(input => {
-    if (input.value.trim()) return;
+    if (input.value.trim() || input.getAttribute('data-working-weight-explicit') === 'true') return;
     const eid = input.getAttribute('data-exercise-id');
     const kg = lastLoads[eid];
-    if (!kg || kg <= 0) return;
-    const display = unit === 'lb' ? Math.round(kg * 2.20462 * 10) / 10 : kg;
-    const decimals = unit === 'lb' ? 1 : (Number.isInteger(display) ? 0 : 2);
-    input.value = display.toFixed(decimals).replace(/\.0+$/, '').replace(/(\.\d)0+$/, '$1');
+    input.value = formatWorkingWeightInput(kg, unit);
   });
 }
 
 async function refreshPreviewHints() {
-  // Save current input values so the user doesn't lose what they typed
-  const saved = {};
-  document.querySelectorAll('[data-working-weight-index]').forEach(input => {
-    const idx = input.getAttribute('data-working-weight-index');
-    if (input.value.trim()) saved[idx] = input.value;
-  });
+  // Canonical kg values preserve both entered weights and intentional blanks on re-render/unit changes.
+  capturePreviewWorkingWeights(previewSelectedDay());
   await renderDayPreview();
-  // Restore saved values (applyLastLoads inside renderDayPreview only fills blanks)
-  Object.entries(saved).forEach(([idx, val]) => {
-    const input = document.querySelector(`[data-working-weight-index="${idx}"]`);
-    if (input) input.value = val;
-  });
 }
 
 async function fetchLastLoadsIfSignedIn() {
@@ -1684,6 +1712,14 @@ function openAnalyze() {
   </div>`;
 
   body.innerHTML = html;
+  if (!body._swapControlsWired) {
+    body._swapControlsWired = true;
+    body.addEventListener('click', event => {
+      const button = event.target.closest('[data-analyze-swap-index]');
+      if (!button) return;
+      openSwapPicker(parseInt(button.getAttribute('data-analyze-swap-index'), 10));
+    });
+  }
   modal.classList.remove('hidden');
 }
 
@@ -1700,21 +1736,47 @@ function swapCardHtml(ex, index, unit) {
         <div class="font-medium text-sm">${escapeHtmlRunner(ex.name)}</div>
         <div class="text-xs text-gray-500 truncate">${escapeHtmlRunner(detail)}${muscles ? ' · ' + escapeHtmlRunner(muscles) : ''}</div>
       </div>
-      ${isWarmCool ? '' : `<button onclick="openSwapPicker(${index})" class="shrink-0 text-xs bg-blue-600 hover:bg-blue-700 text-white font-semibold py-1.5 px-3 rounded-md touch-manipulation">Swap</button>`}
+      ${isWarmCool ? '' : `<button type="button" id="analyzeSwapBtn-${index}" data-analyze-swap-index="${index}" class="shrink-0 text-xs bg-blue-600 hover:bg-blue-700 text-white font-semibold py-1.5 px-3 rounded-md touch-manipulation">Swap</button>`}
     </div>
     <div id="swapPicker-${index}" class="hidden mt-2 space-y-1"></div>
   </div>`;
 }
 
+const MUSCLE_OVERLAP_GROUPS = [
+  ['legs', 'lower body', 'quadriceps', 'quads', 'hamstrings', 'glutes', 'calves', 'hip flexors', 'adductors', 'abductors'],
+  ['arms', 'biceps', 'triceps', 'forearms'],
+  ['back', 'lats', 'upper back', 'lower back', 'traps', 'rhomboids'],
+  ['shoulders', 'delts', 'deltoids', 'rotator cuff'],
+  ['core', 'abs', 'abdominals', 'obliques'],
+  ['chest', 'pectorals', 'pecs']
+];
+
+function normalizedMuscle(value) {
+  return String(value || '').toLowerCase().replace(/[_-]+/g, ' ').trim();
+}
+
+function muscleOverlapScore(oldPrimary, candidatePrimary) {
+  const oldMuscles = (oldPrimary || []).map(normalizedMuscle);
+  const candidateMuscles = (candidatePrimary || []).map(normalizedMuscle);
+  if (oldMuscles.some(m => candidateMuscles.includes(m))) return 6;
+  const related = MUSCLE_OVERLAP_GROUPS.some(group =>
+    oldMuscles.some(m => group.includes(m)) && candidateMuscles.some(m => group.includes(m)));
+  return related ? 4 : 0;
+}
+
+function requiredEquipment(ex) {
+  return ((ex.equipment && ex.equipment.length) ? ex.equipment : ['bodyweight']).map(e => e.toLowerCase());
+}
+
 function swapAlternatives(ex, exercises) {
   if (!previewCache) return [];
-  const exPrimary = (ex.primary || []).map(p => p.toLowerCase());
   const criteria = currentPlan?.criteria || {};
   const equipment = (criteria.equipment || []).map(e => e.toLowerCase());
   const restrictions = (criteria.restrictions || []).map(r => r.toLowerCase());
   const rehabAreas = (criteria.rehab || []).map(r => r.toLowerCase());
   const levelNum = { beginner: 1, intermediate: 2, advanced: 3 }[criteria.level] || 1;
   const usedIds = new Set((exercises || previewSelectedDay()?.exercises || []).map(e => e.id));
+  const oldEquipment = requiredEquipment(ex);
   // Rehab-to-mechanics mapping (mirrors InjuryRules.RehabToMechanics on the server)
   const rehabToMechanics = { shoulder: ['rotator-cuff'], knee: ['patellar'], 'rotator-cuff': ['rotator-cuff'], patellar: ['patellar'] };
   function matchesRehab(c) {
@@ -1722,28 +1784,71 @@ function swapAlternatives(ex, exercises) {
     const mr = c.mechanics.rehab.toLowerCase();
     return rehabAreas.some(a => (rehabToMechanics[a] || []).some(v => v === mr));
   }
+  function relevance(c) {
+    let score = matchesRehab(c) ? 100 : 0;
+    if (String(c.slot).toLowerCase() === String(ex.slot).toLowerCase()) score += 10;
+    if (ex.longevityPattern && ex.longevityPattern === c.longevityPattern) score += 8;
+    if (ex.mechanics?.hip && ex.mechanics.hip === c.mechanics?.hip) score += 5;
+    score += muscleOverlapScore(ex.primary, c.primary);
+    const required = requiredEquipment(c);
+    if (required.length === oldEquipment.length && required.every(eq => oldEquipment.includes(eq))) score += 4;
+    else if (required.every(eq => oldEquipment.includes(eq))) score += 2;
+    score += Math.max(0, 2 - required.length);
+    return score;
+  }
   return Object.values(previewCache).filter(c => {
     if (c.id === ex.id || usedIds.has(c.id)) return false;
     if (LONGEVITY_ONLY_EXERCISE_IDS.has(c.id)) return false;
     if (String(c.slot).toLowerCase() !== String(ex.slot).toLowerCase()) return false;
     if (levelNum < ({ beginner: 1, intermediate: 2, advanced: 3 }[c.level] || 1)) return false;
-    // Must share at least one primary muscle
-    if (!(c.primary || []).some(p => exPrimary.includes(p.toLowerCase()))) return false;
-    // Equipment: every required piece must be available (empty = bodyweight)
-    const required = (c.equipment && c.equipment.length) ? c.equipment.map(e => e.toLowerCase()) : ['bodyweight'];
-    if (!required.every(eq => equipment.includes(eq))) return false;
+    if (!muscleOverlapScore(ex.primary, c.primary)) return false;
+    if (!requiredEquipment(c).every(eq => equipment.includes(eq))) return false;
     // Injury restrictions: no overlap with avoidFor — unless rehab matches
     if (!matchesRehab(c) && (c.avoidFor || []).some(t => restrictions.includes(t.toLowerCase()))) return false;
     return true;
-  }).sort((a, b) => {
-    // Prefer rehab-matching alternatives
-    const aRehab = matchesRehab(a) ? 1 : 0;
-    const bRehab = matchesRehab(b) ? 1 : 0;
-    return bRehab - aRehab || a.name.localeCompare(b.name);
-  }).slice(0, 8);
+  }).sort((a, b) => relevance(b) - relevance(a) || a.name.localeCompare(b.name)).slice(0, 15);
 }
 
-function openSwapPicker(index, pickerPrefix = 'swapPicker') {
+function swapChoiceButtonsHtml(alternatives, listId) {
+  return alternatives.map((a, i) => `
+    <button type="button" id="${escapeHtmlRunner(listId)}-choice-${i}" data-swap-choice="${escapeHtmlRunner(a.id)}" class="swap-alternative w-full text-left text-sm bg-gray-50 hover:bg-blue-50 border border-gray-200 rounded-md px-3 py-3 min-h-[2.75rem] touch-manipulation">
+      <span class="block font-semibold text-gray-900">${escapeHtmlRunner(a.name)}</span>
+      <span class="block text-xs text-gray-500">${workSeconds(a)}s work · ${a.restSec || 45}s rest</span>
+    </button>`).join('');
+}
+
+function renderSwapPickerContents(container, alternatives, listId, onSelect) {
+  if (!alternatives.length) {
+    container.innerHTML = '<p class="text-xs text-gray-500">No compatible alternatives found.</p>';
+    return;
+  }
+  const filterId = listId + '-filter';
+  container.innerHTML = `
+    <label class="sr-only" for="${escapeHtmlRunner(filterId)}">Filter swap alternatives</label>
+    <input id="${escapeHtmlRunner(filterId)}" type="search" placeholder="Filter alternatives" class="swap-alternative-filter w-full border border-gray-300 rounded-md px-3 py-2 text-sm mb-2" />
+    <div id="${escapeHtmlRunner(listId)}" class="space-y-2">${swapChoiceButtonsHtml(alternatives, listId)}</div>`;
+  container._swapSelect = onSelect;
+  if (!container._swapClickWired) {
+    container._swapClickWired = true;
+    container.addEventListener('click', event => {
+      const button = event.target.closest('[data-swap-choice]');
+      if (button && container.contains(button)) container._swapSelect(button.getAttribute('data-swap-choice'));
+    });
+  }
+  const filter = document.getElementById(filterId);
+  const list = document.getElementById(listId);
+  if (filter && list) {
+    filter.addEventListener('input', () => {
+      const query = filter.value.trim().toLowerCase();
+      const filtered = alternatives.filter(a => a.name.toLowerCase().includes(query) ||
+        (a.primary || []).some(p => p.toLowerCase().includes(query)));
+      list.innerHTML = swapChoiceButtonsHtml(filtered, listId) ||
+        '<p class="text-xs text-gray-500">No alternatives match that filter.</p>';
+    });
+  }
+}
+
+async function openSwapPicker(index, pickerPrefix = 'swapPicker') {
   const day = previewSelectedDay();
   const ex = day?.exercises?.[index];
   const picker = document.getElementById(pickerPrefix + '-' + index);
@@ -1752,15 +1857,12 @@ function openSwapPicker(index, pickerPrefix = 'swapPicker') {
     picker.classList.add('hidden');
     return;
   }
-  const alts = swapAlternatives(ex);
-  if (!alts.length) {
-    picker.innerHTML = '<p class="text-xs text-gray-500">No compatible alternatives found.</p>';
-  } else {
-    picker.innerHTML = alts.map(a => `
-      <button type="button" onclick="swapDayExercise(${index}, '${escapeHtmlRunner(a.id)}')" class="w-full text-left text-sm bg-gray-50 hover:bg-blue-50 border border-gray-200 rounded-md px-3 py-3 min-h-[2.75rem] touch-manipulation">
-        ${escapeHtmlRunner(a.name)}
-      </button>`).join('');
-  }
+  if (!previewCache) await ensurePreviewCache();
+  renderSwapPickerContents(
+    picker,
+    swapAlternatives(ex),
+    `${pickerPrefix}-${index}-alternatives`,
+    newId => swapDayExercise(index, newId));
   picker.classList.remove('hidden');
 }
 
@@ -1776,9 +1878,14 @@ function capturePreviewWorkingWeights(day) {
 }
 
 function swappedExercise(old, cat, useNewPrescription = false) {
+  const isTimeBased = cat.isTimeBased ?? old.isTimeBased ?? false;
   const workDuration = useNewPrescription
     ? (cat.workDuration || 30)
     : (old.workDuration || cat.workDuration || 30);
+  const newReps = isTimeBased
+    ? (cat.repsMin && cat.repsMax ? `${cat.repsMin}-${cat.repsMax} sec` : `${workDuration}s`)
+    : (cat.repsMin ? `${cat.repsMin}-${cat.repsMax || cat.repsMin}` : '');
+  const lastKg = lastLoads && typeof lastLoads === 'object' ? lastLoads[cat.id] : null;
   return {
     ...old,
     id: cat.id,
@@ -1787,24 +1894,47 @@ function swappedExercise(old, cat, useNewPrescription = false) {
     slot: cat.slot || old.slot,
     primary: cat.primary || old.primary,
     secondary: cat.secondary || old.secondary,
-    isTimeBased: cat.isTimeBased ?? old.isTimeBased,
+    isTimeBased,
     mechanics: cat.mechanics || old.mechanics,
     demoUrl: cat.demoUrl,
     imageUrl: cat.imageUrl,
     demoAnimUrl: `/demos/${cat.id}.webp`,
-    rest: useNewPrescription ? (cat.restSec || old.rest || 60) : (old.rest || cat.restSec || 60),
+    sets: useNewPrescription ? (cat.baseSets || old.sets || 3) : old.sets,
+    rest: useNewPrescription ? (cat.restSec || 60) : (old.rest || cat.restSec || 60),
     workDuration,
-    repsDisplay: useNewPrescription
-      ? (cat.isTimeBased ? `${workDuration}s` : (cat.repsMin ? `${cat.repsMin}-${cat.repsMax}` : ''))
-      : (old.repsDisplay || (cat.repsMin ? `${cat.repsMin}-${cat.repsMax}` : ''))
+    repsDisplay: useNewPrescription ? newReps : (old.repsDisplay || newReps),
+    workingWeightKg: lastKg > 0 ? lastKg : null,
+    completedSets: []
   };
 }
 
 function persistDayExerciseEdit(day) {
   day.estimatedMinutes = estimateDayMinutes(day);
+  const planJson = JSON.stringify(currentPlan);
   try {
-    localStorage.setItem('workoutPlan', JSON.stringify(currentPlan));
+    localStorage.setItem('workoutPlan', planJson);
   } catch { /* ignore */ }
+
+  const savedPlanId = resolveSavedPlanId();
+  const signedIn = currentUser || window.currentUser;
+  if (!signedIn || savedPlanId == null || typeof fetch !== 'function') return Promise.resolve();
+
+  // Serialize writes so rapid edits cannot finish out of order on the server.
+  planEditSaveQueue = planEditSaveQueue.catch(() => {}).then(async () => {
+    const res = await fetch(`/api/plans/${savedPlanId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ planJson })
+    });
+    if (!res.ok) throw new Error(`Server error ${res.status}`);
+  }).catch(err => {
+    console.warn('Could not sync plan edit; local copy retained.', err);
+    if (typeof showToast === 'function') {
+      showToast('Edit saved on this device, but could not sync to your account.', 'error');
+    }
+  });
+  return planEditSaveQueue;
 }
 
 function refreshDayExerciseEdit() {
@@ -1820,11 +1950,32 @@ function swapDayExercise(index, newId) {
   const old = day?.exercises?.[index];
   if (!day || !cat || !old || isMobilityExercise(old)) return false;
   capturePreviewWorkingWeights(day);
-  day.exercises[index] = swappedExercise(old, cat);
+  day.exercises[index] = swappedExercise(old, cat, true);
   persistDayExerciseEdit(day);
   if (typeof showToast === 'function') showToast(`Swapped to ${cat.name}`, 'success');
   refreshDayExerciseEdit();
   return true;
+}
+
+function showRemoveUndoToast(day, index, removed) {
+  if (typeof showToast !== 'function') return;
+  showToast(`${removed.name} removed`, 'info', 6000);
+  const host = document.getElementById('siteToast');
+  if (!host) return;
+  const undo = document.createElement('button');
+  undo.type = 'button';
+  undo.id = 'previewRemoveUndoBtn';
+  undo.textContent = 'Undo';
+  undo.className = 'underline font-bold ml-3 px-2 py-1';
+  undo.addEventListener('click', () => {
+    if (day.exercises.includes(removed)) return;
+    capturePreviewWorkingWeights(day);
+    day.exercises.splice(Math.min(index, day.exercises.length), 0, removed);
+    persistDayExerciseEdit(day);
+    refreshDayExerciseEdit();
+    showToast(`${removed.name} restored`, 'success');
+  }, { once: true });
+  host.appendChild(undo);
 }
 
 function removeDayExercise(index) {
@@ -1839,6 +1990,7 @@ function removeDayExercise(index) {
   day.exercises.splice(index, 1);
   persistDayExerciseEdit(day);
   refreshDayExerciseEdit();
+  showRemoveUndoToast(day, index, old);
   return true;
 }
 
@@ -1876,6 +2028,37 @@ function persistSessionSnapshot() {
   saveSessionState();
 }
 
+function planDayAt(weekNumber, dayIndex) {
+  if (!currentPlan || weekNumber == null || dayIndex == null) return null;
+  const week = (currentPlan.plan || []).find(w => w.week === weekNumber);
+  return week?.days?.find(d => (d.dayIndex ?? d.DayIndex) === dayIndex) || null;
+}
+
+function planDaySignature(day) {
+  if (!day || !Array.isArray(day.exercises)) return null;
+  return JSON.stringify(day.exercises.map(ex => ({
+    id: ex.id,
+    sets: ex.sets,
+    repsDisplay: ex.repsDisplay,
+    workDuration: ex.workDuration,
+    rest: ex.rest,
+    workingWeightKg: ex.workingWeightKg ?? null
+  })));
+}
+
+function notifyIfSessionPredatesPreviewEdits(raw) {
+  const day = planDayAt(raw.selectedWeek, raw.selectedDayIndex);
+  const currentSignature = planDaySignature(day);
+  if (!currentSignature) return;
+  let savedSignature = raw.sourceDaySignature;
+  if (!savedSignature && Array.isArray(raw.sessionExercises)) {
+    savedSignature = planDaySignature({ exercises: raw.sessionExercises.filter(ex => !ex.isSwapHistory) });
+  }
+  if (savedSignature && savedSignature !== currentSignature && typeof showToast === 'function') {
+    showToast('Preview edits changed after this session was saved. Resuming the saved session.', 'info', 5000);
+  }
+}
+
 function saveSessionState() {
   if (phase !== 'work' && phase !== 'rest') return;
   const userPaused = isPaused && !autoPaused;
@@ -1889,6 +2072,7 @@ function saveSessionState() {
     sessionExercises,
     selectedWeek,
     selectedDayIndex,
+    sourceDaySignature: sessionSourceDaySignature || planDaySignature(runningPlanDay()),
     planName: currentPlan?.criteria
       ? `${currentPlan.criteria.weeks}-week ${currentPlan.criteria.goal} plan`
       : 'Plan4Strength',
@@ -1933,6 +2117,8 @@ async function resumeSession(fromGesture = false) {
 
   try {
     const raw = JSON.parse(saved);
+    sessionSourceDaySignature = raw.sourceDaySignature || null;
+    notifyIfSessionPredatesPreviewEdits(raw);
     const restored = Engine ? Engine.restoreSession(raw, Date.now()) : null;
     if (restored) {
       applyEngineState(restored);
@@ -2219,6 +2405,7 @@ function beginWorkoutFromMapped(mapped) {
     showLoadError('This day has no exercises to run. Generate the plan again.');
     return;
   }
+  sessionSourceDaySignature = planDaySignature(selectedDay);
   if (Engine) {
     applyEngineState(Engine.createSession(mapped, Date.now()));
   } else {
@@ -2462,11 +2649,15 @@ function resumeWorkout(opts = {}) {
 }
 
 function runningPlanDay() {
+  if (currentPlan && selectedWeek != null && selectedDayIndex != null) {
+    const week = (currentPlan.plan || []).find(w => w.week === selectedWeek);
+    const day = week?.days?.find(d => (d.dayIndex ?? d.DayIndex) === selectedDayIndex)
+      || week?.days?.[selectedDayIndex];
+    if (day) return day;
+  }
+  // Fallback for legacy sessions without saved coordinates; never prefer a changed preview selection.
   if (selectedDay && Array.isArray(selectedDay.exercises)) return selectedDay;
-  if (!currentPlan || selectedWeek == null) return previewSelectedDay();
-  const week = (currentPlan.plan || []).find(w => w.week === selectedWeek);
-  const day = week?.days?.find(d => (d.dayIndex ?? d.DayIndex) === selectedDayIndex);
-  return day || previewSelectedDay();
+  return previewSelectedDay();
 }
 
 function pausedSwapElements() {
@@ -2474,24 +2665,29 @@ function pausedSwapElements() {
   return {
     button: document.getElementById(prefix + 'SwapExerciseBtn'),
     picker: document.getElementById(prefix + 'SwapPicker'),
-    alternatives: document.getElementById(prefix + 'SwapAlternatives')
+    alternatives: document.getElementById(prefix + 'SwapAlternatives'),
+    keep: document.getElementById(prefix + 'KeepSwap')
   };
 }
 
-function openPausedSwapPicker() {
+async function openPausedSwapPicker() {
   const ex = currentExercise();
   if (!isPaused || (phase !== 'work' && phase !== 'rest') || !ex || isMobilityExercise(ex)) return;
-  const { button, picker, alternatives } = pausedSwapElements();
+  const { button, picker, alternatives, keep } = pausedSwapElements();
   if (!picker || !alternatives) return;
-  const alts = swapAlternatives(ex, sessionExercises);
-  alternatives.innerHTML = alts.length ? alts.map(a => `
-    <button type="button" onclick="swapPausedExercise('${escapeHtmlRunner(a.id)}')" class="w-full text-left bg-gray-50 hover:bg-blue-50 border border-gray-200 rounded-md px-4 py-3 touch-manipulation">
-      <span class="block font-semibold text-gray-900">${escapeHtmlRunner(a.name)}</span>
-      <span class="block text-xs text-gray-500">${workSeconds(a)}s work · ${a.restSec || 45}s rest</span>
-    </button>`).join('')
-    : '<p class="text-sm text-gray-500">No compatible alternatives found.</p>';
   picker.classList.remove('hidden');
   if (button) button.classList.add('hidden');
+  if (keep) keep.checked = false; // Session-only is the default for every paused swap.
+  if (!previewCache) {
+    alternatives.innerHTML = '<p class="text-sm text-gray-500">Loading alternatives…</p>';
+    await ensurePreviewCache();
+    if (!isPaused || currentExercise() !== ex) return;
+  }
+  renderSwapPickerContents(
+    alternatives,
+    swapAlternatives(ex, sessionExercises),
+    alternatives.id + '-list',
+    newId => swapPausedExercise(newId));
 }
 
 function closePausedSwapPicker() {
@@ -2507,18 +2703,36 @@ function swapPausedExercise(newId) {
   if (!isPaused || (phase !== 'work' && phase !== 'rest') || !old || !cat || isMobilityExercise(old)) return false;
   if (!swapAlternatives(old, sessionExercises).some(a => a.id === newId)) return false;
 
+  const { keep } = pausedSwapElements();
+  const planExerciseIndex = currentExerciseIndex -
+    sessionExercises.slice(0, currentExerciseIndex).filter(ex => ex.isSwapHistory).length;
   const replacement = swappedExercise(old, cat, true);
-  replacement.sets = Math.max(1, parseInt(replacement.sets, 10) || 1);
-  currentSetIndex = Math.max(0, Math.min(currentSetIndex, replacement.sets - 1));
-  // Sets already passed in this slot stay skipped; only remaining sets use the new move.
-  replacement.completedSets = Array.from({ length: currentSetIndex }, () => ({ reps: 0, durationSeconds: 0 }));
+  const oldSets = Math.max(1, parseInt(old.sets, 10) || 1);
+  const elapsedSets = Math.max(0, Math.min(currentSetIndex, oldSets));
+  const completedSets = (old.completedSets || []).slice(0, elapsedSets);
+  replacement.completedSets = [];
+  replacement.sets = Math.max(1, oldSets - elapsedSets);
 
-  const day = runningPlanDay();
-  if (day?.exercises?.[currentExerciseIndex]?.id === old.id) {
-    day.exercises[currentExerciseIndex] = swappedExercise(day.exercises[currentExerciseIndex], cat, true);
-    persistDayExerciseEdit(day);
+  if (elapsedSets > 0) {
+    // Keep the original exercise and its real sets in the saved session/history.
+    const originalHistory = { ...old, sets: elapsedSets, completedSets, isSwapHistory: true };
+    sessionExercises.splice(currentExerciseIndex, 1, originalHistory, replacement);
+    currentExerciseIndex += 1;
+  } else {
+    replacement.sets = oldSets;
+    sessionExercises[currentExerciseIndex] = replacement;
   }
-  sessionExercises[currentExerciseIndex] = replacement;
+  currentSetIndex = 0;
+
+  // Paused swaps are session-only unless the user explicitly opts into a saved-plan edit.
+  if (keep?.checked) {
+    const day = runningPlanDay();
+    if (day?.exercises?.[planExerciseIndex]?.id === old.id) {
+      day.exercises[planExerciseIndex] = swappedExercise(day.exercises[planExerciseIndex], cat, true);
+      sessionSourceDaySignature = planDaySignature(day);
+      persistDayExerciseEdit(day);
+    }
+  }
 
   if (phase === 'work') {
     phaseDurationSeconds = workSeconds(replacement);

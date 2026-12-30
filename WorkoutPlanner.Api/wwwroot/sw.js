@@ -1,4 +1,4 @@
-const CACHE_NAME = 'plan4strength-v13';
+const CACHE_NAME = 'plan4strength-v14';
 const PRECACHE = [
   '/manifest.json',
   '/icon.svg',

@@ -518,7 +518,8 @@ public class ExerciseDataTests : IClassFixture<TestWebApplicationFactory>
         var exercises = LoadExercises();
         var ids = LongevityLegsCatalog.LongevityOnlyExerciseIds;
 
-        Assert.Equal(13, ids.Count);
+        Assert.Equal(12, ids.Count);
+        Assert.DoesNotContain("wall-sit", ids);
         Assert.All(ids, id =>
         {
             Assert.Contains(exercises, e =>

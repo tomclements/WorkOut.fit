@@ -187,10 +187,23 @@ public class LongevityLegsCatalogTests
         }
     }
 
+    [Fact]
+    public void Resolve_WallSit_IsRegularSquatCandidate()
+    {
+        var pick = Resolve("squat", pool: new[] { Find("wall-sit") });
+
+        Assert.NotNull(pick.Exercise);
+        Assert.Equal("wall-sit", pick.Exercise!.Id);
+        Assert.Null(pick.RegressionReason);
+        Assert.False(LongevityLegsCatalog.IsLongevityOnly("wall-sit"));
+        Assert.DoesNotContain("wall-sit", LongevityLegsCatalog.KneeSafeIds);
+        Assert.DoesNotContain("wall-sit", LongevityLegsCatalog.Regressions["squat"][LongevityLegsCatalog.KneeLimitation]);
+    }
+
     [Theory]
     [InlineData("knee")]
     [InlineData("patellar")]
-    public void Resolve_WallSitWithMatchingRehab_ReturnsWallSit(string area)
+    public void Resolve_WallSit_RespectsRestrictionsEvenWithMatchingRehab(string area)
     {
         var pick = Resolve(
             "squat",
@@ -198,9 +211,7 @@ public class LongevityLegsCatalogTests
             restrictions: new[] { area },
             rehab: new[] { area });
 
-        Assert.NotNull(pick.Exercise);
-        Assert.Equal("wall-sit", pick.Exercise!.Id);
-        Assert.NotNull(pick.RegressionReason);
+        Assert.Null(pick.Exercise);
     }
 
     [Fact]

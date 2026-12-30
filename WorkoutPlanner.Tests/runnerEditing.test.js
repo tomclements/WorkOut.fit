@@ -36,13 +36,15 @@ function loadRunner() {
         style: {},
         dataset: {},
         disabled: false,
-        addEventListener() {},
-        setAttribute() {},
-        removeAttribute() {},
-        getAttribute(name) { return this.dataset[name] || null; },
+        checked: false,
+        listeners: {},
+        addEventListener(type, listener) { (this.listeners[type] ||= []).push(listener); },
+        setAttribute(name, value) { this.dataset[name] = String(value); },
+        removeAttribute(name) { delete this.dataset[name]; },
+        getAttribute(name) { return this.dataset[name] ?? null; },
         querySelector() { return null; },
         querySelectorAll() { return []; },
-        appendChild() {},
+        appendChild(child) { this.lastAppended = child; },
         remove() {},
         contains() { return false; },
         focus() {},
@@ -63,6 +65,8 @@ function loadRunner() {
     visibilityState: 'visible'
   };
   const values = new Map();
+  const fetchCalls = [];
+  const toastCalls = [];
   const localStorage = {
     getItem(key) { return values.has(key) ? values.get(key) : null; },
     setItem(key, value) { values.set(key, String(value)); },
@@ -97,6 +101,11 @@ function loadRunner() {
     navigator,
     history: window.history,
     console: { log() {}, error() {}, warn() {} },
+    fetch: async (url, options = {}) => {
+      fetchCalls.push({ url, options });
+      return { ok: true, status: 200, json: async () => [] };
+    },
+    showToast: (...args) => { toastCalls.push(args); },
     Date,
     Math,
     Number,
@@ -124,6 +133,8 @@ function loadRunner() {
   vm.createContext(context);
   vm.runInContext(runnerSource, context, { filename: runnerPath });
   context.storageValues = values;
+  context.fetchCalls = fetchCalls;
+  context.toastCalls = toastCalls;
   return context;
 }
 
@@ -189,6 +200,13 @@ function selectedIds(runner) {
   return JSON.parse(vm.runInContext('JSON.stringify(previewSelectedDay().exercises.map(ex => ex.id))', runner));
 }
 
+function weightInputTag(html, index) {
+  const idAt = html.indexOf(`id="workingWeight-${index}"`);
+  const start = html.lastIndexOf('<input', idAt);
+  const end = html.indexOf('/>', idAt);
+  return html.slice(start, end + 2);
+}
+
 test('setup preview exposes large edit controls only for working exercises', async () => {
   const runner = loadRunner();
   const plan = planWith([
@@ -207,21 +225,25 @@ test('setup preview exposes large edit controls only for working exercises', asy
   const html = runner.document.getElementById('previewMoves').innerHTML;
   assert.equal((html.match(/>Swap<\/button>/g) || []).length, 2);
   assert.equal((html.match(/>Remove<\/button>/g) || []).length, 2);
-  assert.ok(html.includes("openSwapPicker(1, 'previewSwapPicker')"));
-  assert.ok(html.includes("openSwapPicker(2, 'previewSwapPicker')"));
-  assert.ok(!html.includes("openSwapPicker(0, 'previewSwapPicker')"));
-  assert.ok(!html.includes("openSwapPicker(3, 'previewSwapPicker')"));
+  assert.ok(html.includes('id="previewSwapBtn-1" data-preview-action="swap" data-exercise-index="1"'));
+  assert.ok(html.includes('id="previewSwapBtn-2" data-preview-action="swap" data-exercise-index="2"'));
+  assert.ok(!html.includes('id="previewSwapBtn-0"'));
+  assert.ok(!html.includes('id="previewSwapBtn-3"'));
+  assert.ok(!html.includes('onclick='));
   assert.ok(html.includes('min-h-[2.75rem]'));
   assert.match(workoutCss, /#previewMoves \.day-exercise-edit \{\s*min-height: 2\.75rem;/);
   assert.match(workoutCss, /#previewMoves \.day-exercise-move \{\s*min-width: 2\.75rem;/);
-  assert.match(html, /moveDayExercise\(1, -1\)" disabled/);
-  assert.match(html, /moveDayExercise\(2, 1\)" disabled/);
+  assert.match(html, /data-direction="-1" disabled/);
+  assert.match(html, /data-direction="1" disabled/);
 
-  runner.openSwapPicker(1, 'previewSwapPicker');
+  await runner.openSwapPicker(1, 'previewSwapPicker');
   const picker = runner.document.getElementById('previewSwapPicker-1');
   assert.equal(picker.classList.contains('hidden'), false);
   assert.ok(picker.innerHTML.includes('ALT'));
-  assert.ok(!picker.innerHTML.includes("swapDayExercise(1, 'b')"));
+  assert.ok(picker.innerHTML.includes('data-swap-choice="alt"'));
+  assert.ok(!picker.innerHTML.includes('data-swap-choice="b"'));
+  assert.ok(picker.innerHTML.includes('type="search"'));
+  assert.ok(!picker.innerHTML.includes('onclick='));
 });
 
 test('setup swap, reorder, and remove persist and Start uses the edited day', async () => {
@@ -247,6 +269,7 @@ test('setup swap, reorder, and remove persist and Start uses the edited day', as
 
   const persisted = JSON.parse(runner.localStorage.getItem('workoutPlan'));
   assert.deepEqual(persisted.plan[0].days[0].exercises.map(ex => ex.id), ['warm', 'c', 'alt', 'cool']);
+  assert.equal(runner.fetchCalls.length, 0, 'signed-out edits stay local');
 
   vm.runInContext(`
     ensureAudioRunning = async () => null;
@@ -274,9 +297,13 @@ test('setup edits cannot remove the last working exercise or move across mobilit
   assert.equal(runner.localStorage.getItem('workoutPlan'), null);
 });
 
-test('paused swap uses existing alternatives, resets work timer, and persists session and plan', () => {
+test('paused swap is session-only, preserves original sets, and resets the remaining prescription', async () => {
   const runner = loadRunner();
-  const session = [exercise('a'), exercise('b'), exercise('c')];
+  const session = [
+    exercise('a'),
+    exercise('b', { workingWeightKg: 50, completedSets: [{ reps: 10, durationSeconds: 32 }] }),
+    exercise('c')
+  ];
   const plan = planWith(session.map(ex => ({ ...ex, completedSets: [] })));
   seedPlan(runner, plan, {
     a: catalogExercise('a'),
@@ -287,11 +314,13 @@ test('paused swap uses existing alternatives, resets work timer, and persists se
       restSec: 50,
       isTimeBased: true,
       repsMin: 20,
-      repsMax: 30
+      repsMax: 30,
+      baseSets: 4
     })
   });
   vm.runInContext(`
     sessionExercises = ${JSON.stringify(session)};
+    lastLoads = { alt: 22 };
     currentExerciseIndex = 1;
     currentSetIndex = 1;
     phase = 'work';
@@ -305,11 +334,13 @@ test('paused swap uses existing alternatives, resets work timer, and persists se
   `, runner);
 
   runner.updatePauseUI();
-  runner.openPausedSwapPicker();
+  await runner.openPausedSwapPicker();
   const alternatives = runner.document.getElementById('pausedSwapAlternatives').innerHTML;
   assert.ok(alternatives.includes('ALT'));
-  assert.ok(!alternatives.includes('>C<'));
+  assert.ok(!alternatives.includes('data-swap-choice="c"'));
+  assert.ok(!alternatives.includes('onclick='));
   assert.equal(runner.document.getElementById('pausedSwapPicker').classList.contains('hidden'), false);
+  assert.equal(runner.document.getElementById('pausedKeepSwap').checked, false);
 
   assert.equal(runner.swapPausedExercise('alt'), true);
   const state = JSON.parse(vm.runInContext(`JSON.stringify({
@@ -323,11 +354,12 @@ test('paused swap uses existing alternatives, resets work timer, and persists se
     phaseDurationSeconds,
     pauseStartTime,
     pauseAccumulatedMs,
+    original: sessionExercises[1],
     current: sessionExercises[currentExerciseIndex]
   })`, runner));
-  assert.deepEqual(state.ids, ['a', 'alt', 'c']);
-  assert.equal(state.currentExerciseIndex, 1);
-  assert.equal(state.currentSetIndex, 1);
+  assert.deepEqual(state.ids, ['a', 'b', 'alt', 'c']);
+  assert.equal(state.currentExerciseIndex, 2);
+  assert.equal(state.currentSetIndex, 0);
   assert.equal(state.phase, 'work');
   assert.equal(state.isPaused, true);
   assert.equal(state.startTime, 10000);
@@ -335,11 +367,15 @@ test('paused swap uses existing alternatives, resets work timer, and persists se
   assert.equal(state.pauseStartTime, 20000);
   assert.equal(state.pauseAccumulatedMs, 0);
   assert.equal(state.phaseDurationSeconds, 35);
+  assert.equal(state.original.isSwapHistory, true);
+  assert.deepEqual(state.original.completedSets, [{ reps: 10, durationSeconds: 32 }]);
+  assert.equal(state.original.workingWeightKg, 50);
+  assert.equal(state.current.sets, 2);
   assert.equal(state.current.workDuration, 35);
   assert.equal(state.current.rest, 50);
-  assert.equal(state.current.repsDisplay, '35s');
-  assert.equal(state.current.completedSets.length, 1);
-  assert.equal(state.current.completedSets[0].durationSeconds, 0);
+  assert.equal(state.current.repsDisplay, '20-30 sec');
+  assert.equal(state.current.workingWeightKg, 22);
+  assert.deepEqual(state.current.completedSets, []);
 
   assert.equal(runner.document.getElementById('exerciseName').textContent, 'ALT');
   assert.equal(runner.document.getElementById('pausedExerciseName').textContent, 'ALT');
@@ -347,15 +383,23 @@ test('paused swap uses existing alternatives, resets work timer, and persists se
   assert.equal(runner.document.getElementById('pausedSwapPicker').classList.contains('hidden'), true);
   assert.equal(runner.document.getElementById('pausedSwapExerciseBtn').classList.contains('hidden'), false);
 
-  const savedPlan = JSON.parse(runner.localStorage.getItem('workoutPlan'));
-  assert.equal(savedPlan.plan[0].days[0].exercises[1].id, 'alt');
-  assert.equal(savedPlan.plan[0].days[0].exercises[1].workDuration, 35);
+  assert.equal(runner.localStorage.getItem('workoutPlan'), null);
+  assert.equal(selectedIds(runner)[1], 'b');
   const savedSession = JSON.parse(runner.localStorage.getItem('workoutSession'));
-  assert.equal(savedSession.sessionExercises[1].id, 'alt');
+  assert.deepEqual(savedSession.sessionExercises.map(ex => ex.id), ['a', 'b', 'alt', 'c']);
+  assert.equal(savedSession.sessionExercises[1].completedSets[0].durationSeconds, 32);
   assert.equal(savedSession.phaseDurationSeconds, 35);
-  assert.equal(savedSession.currentSetIndex, 1);
+  assert.equal(savedSession.currentExerciseIndex, 2);
+  assert.equal(savedSession.currentSetIndex, 0);
   assert.equal(savedSession.isPaused, true);
   assert.equal(savedSession.pauseStartedAt, 20000);
+
+  vm.runInContext("currentUser = 'user@example.com'; sessionSaved = false;", runner);
+  await runner.saveSession();
+  const historyPayload = JSON.parse(runner.fetchCalls[0].options.body);
+  assert.deepEqual(historyPayload.exercises.map(ex => ex.exerciseId), ['a', 'b', 'alt', 'c']);
+  assert.deepEqual(historyPayload.exercises[1].sets, [{ reps: 10, durationSeconds: 32 }]);
+  assert.deepEqual(historyPayload.exercises[2].sets, []);
 });
 
 test('paused rest swap updates the upcoming move without restarting rest', () => {
@@ -423,5 +467,234 @@ test('paused markup offers swap and cancellation on work and rest overlays', () 
     assert.ok(workoutHtml.includes(`id="${prefix}SwapAlternatives"`));
     assert.ok(workoutHtml.includes('>Swap exercise</button>'));
   }
-  assert.equal((workoutHtml.match(/onclick="closePausedSwapPicker\(\)"/g) || []).length, 2);
+  assert.ok(workoutHtml.includes('id="pausedSwapCancelBtn"'));
+  assert.ok(workoutHtml.includes('id="restPausedSwapCancelBtn"'));
+  assert.ok(workoutHtml.includes('id="pausedKeepSwap"'));
+  assert.ok(workoutHtml.includes('id="restPausedKeepSwap"'));
+  assert.ok(!workoutHtml.includes('onclick="openPausedSwapPicker()"'));
+  assert.ok(!workoutHtml.includes('onclick="closePausedSwapPicker()"'));
+  assert.match(workoutCss, /#pausedSwapPicker \.swap-alternative,[\s\S]*?font-size: 1\.125rem !important;/);
+});
+
+test('preview renders saved weights first, last loads second, and preserves intentional blanks', async () => {
+  const runner = loadRunner();
+  seedPlan(runner, planWith([
+    exercise('saved', { equipment: ['dumbbells'], workingWeightKg: 18 }),
+    exercise('fallback', { equipment: ['dumbbells'] }),
+    exercise('cleared', { equipment: ['dumbbells'], workingWeightKg: null })
+  ]), {
+    saved: catalogExercise('saved', { equipment: ['dumbbells'] }),
+    fallback: catalogExercise('fallback', { equipment: ['dumbbells'] }),
+    cleared: catalogExercise('cleared', { equipment: ['dumbbells'] })
+  });
+  vm.runInContext("lastLoads = { saved: 30, fallback: 22, cleared: 25 };", runner);
+
+  await runner.renderDayPreview();
+  const html = runner.document.getElementById('previewMoves').innerHTML;
+  assert.match(weightInputTag(html, 0), /value="18"/);
+  assert.match(weightInputTag(html, 0), /data-working-weight-explicit="true"/);
+  assert.match(weightInputTag(html, 1), /value="22"/);
+  assert.match(weightInputTag(html, 1), /data-working-weight-explicit="false"/);
+  assert.match(weightInputTag(html, 2), /value=""/);
+  assert.match(weightInputTag(html, 2), /data-working-weight-explicit="true"/);
+  assert.doesNotMatch(weightInputTag(html, 2), /value="25"/);
+});
+
+test('pre-start swaps use the replacement prescription and never inherit the old load', () => {
+  const runner = loadRunner();
+  seedPlan(runner, planWith([
+    exercise('reps', { sets: 5, repsDisplay: '8-12', rest: 90, workingWeightKg: 50 })
+  ]), {
+    reps: catalogExercise('reps'),
+    timed: catalogExercise('timed', {
+      baseSets: 2,
+      workDuration: 25,
+      restSec: 45,
+      isTimeBased: true,
+      repsMin: 20,
+      repsMax: 30
+    }),
+    'replacement-reps': catalogExercise('replacement-reps', {
+      baseSets: 4,
+      restSec: 70,
+      isTimeBased: false,
+      repsMin: 6,
+      repsMax: 8
+    })
+  });
+  vm.runInContext("lastLoads = { timed: 18, 'replacement-reps': null };", runner);
+
+  assert.equal(runner.swapDayExercise(0, 'timed'), true);
+  let current = JSON.parse(vm.runInContext('JSON.stringify(previewSelectedDay().exercises[0])', runner));
+  assert.equal(current.sets, 2);
+  assert.equal(current.workDuration, 25);
+  assert.equal(current.rest, 45);
+  assert.equal(current.repsDisplay, '20-30 sec');
+  assert.equal(current.workingWeightKg, 18);
+
+  assert.equal(runner.swapDayExercise(0, 'replacement-reps'), true);
+  current = JSON.parse(vm.runInContext('JSON.stringify(previewSelectedDay().exercises[0])', runner));
+  assert.equal(current.sets, 4);
+  assert.equal(current.rest, 70);
+  assert.equal(current.repsDisplay, '6-8');
+  assert.equal(current.workingWeightKg, null);
+});
+
+test('signed-in preview edits update the saved server plan and retain a local fallback', async () => {
+  const runner = loadRunner();
+  seedPlan(runner, planWith([exercise('a'), exercise('b')]), {
+    a: catalogExercise('a'),
+    b: catalogExercise('b'),
+    alt: catalogExercise('alt'),
+    fallback: catalogExercise('fallback')
+  });
+  vm.runInContext("currentUser = 'user@example.com'; currentSavedPlanId = 42;", runner);
+
+  assert.equal(runner.swapDayExercise(0, 'alt'), true);
+  await vm.runInContext('planEditSaveQueue', runner);
+  assert.equal(runner.fetchCalls.length, 1);
+  const request = runner.fetchCalls[0];
+  assert.equal(request.url, '/api/plans/42');
+  assert.equal(request.options.method, 'PUT');
+  assert.equal(request.options.credentials, 'include');
+  assert.equal(JSON.parse(JSON.parse(request.options.body).planJson).plan[0].days[0].exercises[0].id, 'alt');
+
+  runner.fetch = async () => { throw new Error('offline'); };
+  assert.equal(runner.swapDayExercise(1, 'fallback'), true);
+  await vm.runInContext('planEditSaveQueue', runner);
+  const local = JSON.parse(runner.localStorage.getItem('workoutPlan'));
+  assert.deepEqual(local.plan[0].days[0].exercises.map(ex => ex.id), ['alt', 'fallback']);
+  assert.match(runner.toastCalls.at(-1)[0], /saved on this device/);
+});
+
+test('alternatives include Wall Sit, expand umbrella muscles, rank relevance, and cap at 15 with a filter', async () => {
+  const runner = loadRunner();
+  const original = exercise('original', {
+    primary: ['legs'],
+    mechanics: { hip: 'squat' }
+  });
+  const catalog = { original: catalogExercise('original') };
+  for (let i = 0; i < 17; i++) {
+    const id = `candidate-${String(i).padStart(2, '0')}`;
+    catalog[id] = catalogExercise(id, { primary: ['quadriceps'], mechanics: { hip: 'hinge' } });
+  }
+  catalog['z-match'] = catalogExercise('z-match', {
+    name: 'A matching pattern',
+    primary: ['quadriceps'],
+    mechanics: { hip: 'squat' }
+  });
+  catalog['wall-sit'] = catalogExercise('wall-sit', {
+    name: 'Wall Sit',
+    primary: ['quadriceps'],
+    isTimeBased: true,
+    avoidFor: ['knee', 'patellar'],
+    mechanics: { hip: 'squat' }
+  });
+  seedPlan(runner, planWith([original]), catalog);
+
+  const alternatives = JSON.parse(vm.runInContext(
+    'JSON.stringify(swapAlternatives(previewSelectedDay().exercises[0]).map(ex => ex.id))', runner));
+  assert.equal(alternatives.length, 15);
+  assert.equal(alternatives[0], 'z-match');
+  assert.ok(alternatives.includes('wall-sit'));
+
+  await runner.openSwapPicker(0, 'previewSwapPicker');
+  const html = runner.document.getElementById('previewSwapPicker-0').innerHTML;
+  assert.equal((html.match(/data-swap-choice=/g) || []).length, 15);
+  assert.ok(html.includes('placeholder="Filter alternatives"'));
+  assert.ok(html.includes('data-swap-choice="wall-sit"'));
+
+  const appSource = fs.readFileSync(path.join(__dirname, '..', 'WorkoutPlanner.Api', 'wwwroot', 'js', 'app.js'), 'utf8');
+  const longevityIds = appSource.match(/LONGEVITY_ONLY_EXERCISE_IDS\s*=\s*new Set\(\[[\s\S]*?\]\)/)[0];
+  assert.ok(!longevityIds.includes('wall-sit'), 'planner search must not exclude Wall Sit');
+});
+
+test('opt-in paused swap updates the session saved week/day instead of the selected preview day', () => {
+  const runner = loadRunner();
+  const session = [exercise('a'), exercise('b', { completedSets: [{ reps: 8, durationSeconds: 30 }] })];
+  seedPlan(runner, planWith(session), {
+    a: catalogExercise('a'),
+    b: catalogExercise('b'),
+    alt: catalogExercise('alt')
+  });
+  vm.runInContext(`
+    currentPlan.plan[0].days.push({ day: 'Tuesday', dayIndex: 1, type: 'workout', sessionStyle: 'strength', exercises: [{ id: 'other', name: 'OTHER', sets: 1 }] });
+    selectedDay = currentPlan.plan[0].days[1];
+    daySelect.value = JSON.stringify({ week: 1, dayIndex: 1, arrayIndex: 1 });
+    sessionExercises = ${JSON.stringify(session)};
+    currentExerciseIndex = 1;
+    currentSetIndex = 1;
+    phase = 'work';
+    isPaused = true;
+    pauseStartTime = 20000;
+  `, runner);
+  assert.equal(vm.runInContext('runningPlanDay().dayIndex', runner), 0);
+  runner.document.getElementById('pausedKeepSwap').checked = true;
+
+  assert.equal(runner.swapPausedExercise('alt'), true);
+  const days = JSON.parse(vm.runInContext('JSON.stringify(currentPlan.plan[0].days)', runner));
+  assert.equal(days[0].exercises[1].id, 'alt');
+  assert.equal(days[1].exercises[0].id, 'other');
+  assert.ok(runner.localStorage.getItem('workoutPlan').includes('alt'));
+});
+
+test('paused picker loads an unloaded catalog on demand', async () => {
+  const runner = loadRunner();
+  const session = [exercise('a')];
+  seedPlan(runner, planWith(session), { a: catalogExercise('a') });
+  vm.runInContext(`
+    previewCache = null;
+    sessionExercises = ${JSON.stringify(session)};
+    currentExerciseIndex = 0;
+    currentSetIndex = 0;
+    phase = 'work';
+    isPaused = true;
+  `, runner);
+  const requests = [];
+  runner.fetch = async (url) => {
+    requests.push(url);
+    return { ok: true, json: async () => [catalogExercise('a'), catalogExercise('alt')] };
+  };
+
+  await runner.openPausedSwapPicker();
+  assert.deepEqual(requests, ['/api/exercises']);
+  assert.ok(runner.document.getElementById('pausedSwapAlternatives').innerHTML.includes('ALT'));
+});
+
+test('preview Remove offers an Undo action that restores and persists the exercise', () => {
+  const runner = loadRunner();
+  seedPlan(runner, planWith([exercise('a'), exercise('b')]), {
+    a: catalogExercise('a'),
+    b: catalogExercise('b')
+  });
+
+  assert.equal(runner.removeDayExercise(0), true);
+  assert.deepEqual(selectedIds(runner), ['b']);
+  const undo = runner.document.getElementById('siteToast').lastAppended;
+  assert.equal(undo.id, 'previewRemoveUndoBtn');
+  assert.equal(undo.textContent, 'Undo');
+  undo.listeners.click[0]();
+  assert.deepEqual(selectedIds(runner), ['a', 'b']);
+  assert.deepEqual(JSON.parse(runner.localStorage.getItem('workoutPlan')).plan[0].days[0].exercises.map(ex => ex.id), ['a', 'b']);
+});
+
+test('resume notice appears only when the saved session predates preview edits', () => {
+  const runner = loadRunner();
+  const current = planWith([exercise('new')]);
+  seedPlan(runner, current, { new: catalogExercise('new') });
+  const oldDay = planWith([exercise('old')]).plan[0].days[0];
+  const raw = {
+    selectedWeek: 1,
+    selectedDayIndex: 0,
+    sourceDaySignature: runner.planDaySignature(oldDay),
+    sessionExercises: [exercise('old')]
+  };
+
+  runner.notifyIfSessionPredatesPreviewEdits(raw);
+  assert.equal(runner.toastCalls.length, 1);
+  assert.match(runner.toastCalls[0][0], /Preview edits changed/);
+
+  raw.sourceDaySignature = runner.planDaySignature(current.plan[0].days[0]);
+  runner.notifyIfSessionPredatesPreviewEdits(raw);
+  assert.equal(runner.toastCalls.length, 1);
 });
