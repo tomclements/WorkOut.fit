@@ -200,6 +200,19 @@ public class LongevityLegsCatalogTests
         Assert.DoesNotContain("wall-sit", LongevityLegsCatalog.Regressions["squat"][LongevityLegsCatalog.KneeLimitation]);
     }
 
+    [Fact]
+    public void Resolve_RecentWallSit_PrefersUnusedBodyweightRegression()
+    {
+        var pick = Resolve(
+            "squat",
+            pool: new[] { Find("wall-sit"), Find("bodyweight-box-squat"), Find("bodyweight-squat") },
+            recent: new[] { "wall-sit" });
+
+        Assert.NotNull(pick.Exercise);
+        Assert.Equal("bodyweight-box-squat", pick.Exercise!.Id);
+        Assert.NotNull(pick.RegressionReason);
+    }
+
     [Theory]
     [InlineData("knee")]
     [InlineData("patellar")]

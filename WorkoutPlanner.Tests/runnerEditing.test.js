@@ -207,6 +207,45 @@ function weightInputTag(html, index) {
   return html.slice(start, end + 2);
 }
 
+function previewWeightInput(index, exerciseId, value = '', explicit = false) {
+  const attributes = {
+    'data-working-weight-index': String(index),
+    'data-exercise-id': exerciseId,
+    'data-working-weight-explicit': String(explicit)
+  };
+  return {
+    value,
+    style: {},
+    listeners: {},
+    addEventListener(type, listener) { (this.listeners[type] ||= []).push(listener); },
+    setAttribute(name, next) { attributes[name] = String(next); },
+    removeAttribute(name) { delete attributes[name]; },
+    getAttribute(name) { return attributes[name] ?? null; }
+  };
+}
+
+function installPreviewWeightDom(runner, inputs) {
+  const unitButtons = ['kg', 'lb'].map(unit => ({
+    unit,
+    className: '',
+    listeners: {},
+    addEventListener(type, listener) { (this.listeners[type] ||= []).push(listener); },
+    getAttribute(name) { return name === 'data-runner-unit' ? this.unit : null; }
+  }));
+  const query = selector => {
+    if (selector === '[data-working-weight-index]') return inputs;
+    if (selector === '[data-runner-unit]') return unitButtons;
+    return [];
+  };
+  runner.document.querySelectorAll = query;
+  runner.document.getElementById('previewMoves').querySelectorAll = query;
+  return unitButtons;
+}
+
+function flushPreviewRender() {
+  return new Promise(resolve => setImmediate(resolve));
+}
+
 test('setup preview exposes large edit controls only for working exercises', async () => {
   const runner = loadRunner();
   const plan = planWith([
@@ -500,6 +539,96 @@ test('preview renders saved weights first, last loads second, and preserves inte
   assert.doesNotMatch(weightInputTag(html, 2), /value="25"/);
 });
 
+test('late last-session loads fill untouched fields and survive a reorder without explicit nulls', async () => {
+  const runner = loadRunner();
+  seedPlan(runner, planWith([
+    exercise('a', { equipment: ['dumbbells'] }),
+    exercise('b', { equipment: ['dumbbells'] }),
+    exercise('cleared', { equipment: ['dumbbells'], workingWeightKg: 15 })
+  ]), {
+    a: catalogExercise('a', { equipment: ['dumbbells'] }),
+    b: catalogExercise('b', { equipment: ['dumbbells'] }),
+    cleared: catalogExercise('cleared', { equipment: ['dumbbells'] })
+  });
+  const inputs = [
+    previewWeightInput(0, 'a'),
+    previewWeightInput(1, 'b'),
+    previewWeightInput(2, 'cleared', '15', true)
+  ];
+  installPreviewWeightDom(runner, inputs);
+  await runner.renderDayPreview();
+
+  // A change-only clear is still an explicit user edit.
+  inputs[2].value = '';
+  inputs[2].listeners.change[0]();
+  runner.document.getElementById('noPlanState').classList.add('hidden');
+  vm.runInContext("currentUser = 'user@example.com';", runner);
+  let finishLoads;
+  runner.fetch = url => {
+    assert.equal(url, '/api/runner/last-loads');
+    return new Promise(resolve => {
+      finishLoads = () => resolve({
+        ok: true,
+        json: async () => ({ a: 20, b: 30, cleared: 40 })
+      });
+    });
+  };
+  const loading = runner.fetchLastLoadsIfSignedIn();
+  finishLoads();
+  await loading;
+
+  let html = runner.document.getElementById('previewMoves').innerHTML;
+  assert.match(weightInputTag(html, 0), /value="20"/);
+  assert.match(weightInputTag(html, 0), /data-working-weight-explicit="false"/);
+  assert.match(weightInputTag(html, 1), /value="30"/);
+  assert.match(weightInputTag(html, 2), /value=""/);
+  assert.match(weightInputTag(html, 2), /data-working-weight-explicit="true"/);
+
+  assert.equal(runner.moveDayExercise(0, 1), true);
+  await flushPreviewRender();
+  const persisted = JSON.parse(runner.localStorage.getItem('workoutPlan')).plan[0].days[0].exercises;
+  assert.deepEqual(persisted.map(ex => ex.id), ['b', 'a', 'cleared']);
+  assert.equal(Object.prototype.hasOwnProperty.call(persisted[0], 'workingWeightKg'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(persisted[1], 'workingWeightKg'), false);
+  assert.equal(persisted[2].workingWeightKg, null);
+
+  html = runner.document.getElementById('previewMoves').innerHTML;
+  assert.match(weightInputTag(html, 0), /data-exercise-id="b"/);
+  assert.match(weightInputTag(html, 0), /value="30"/);
+  assert.match(weightInputTag(html, 1), /data-exercise-id="a"/);
+  assert.match(weightInputTag(html, 1), /value="20"/);
+});
+
+test('unit switch captures edited weights in the old unit and leaves last-load fields untouched', async () => {
+  const runner = loadRunner();
+  seedPlan(runner, planWith([
+    exercise('edited', { equipment: ['dumbbells'], workingWeightKg: 20 }),
+    exercise('suggested', { equipment: ['dumbbells'] })
+  ]), {
+    edited: catalogExercise('edited', { equipment: ['dumbbells'] }),
+    suggested: catalogExercise('suggested', { equipment: ['dumbbells'] })
+  });
+  vm.runInContext('lastLoads = { suggested: 10 };', runner);
+  const inputs = [
+    previewWeightInput(0, 'edited', '20', true),
+    previewWeightInput(1, 'suggested', '10', false)
+  ];
+  const unitButtons = installPreviewWeightDom(runner, inputs);
+  await runner.renderDayPreview();
+
+  unitButtons.find(button => button.unit === 'lb').listeners.click[0]();
+  await flushPreviewRender();
+
+  const exercises = JSON.parse(vm.runInContext('JSON.stringify(previewSelectedDay().exercises)', runner));
+  assert.equal(exercises[0].workingWeightKg, 20);
+  assert.equal(Object.prototype.hasOwnProperty.call(exercises[1], 'workingWeightKg'), false);
+  const html = runner.document.getElementById('previewMoves').innerHTML;
+  assert.match(weightInputTag(html, 0), /value="44.1"/);
+  assert.match(weightInputTag(html, 0), /data-working-weight-explicit="true"/);
+  assert.match(weightInputTag(html, 1), /value="22"/);
+  assert.match(weightInputTag(html, 1), /data-working-weight-explicit="false"/);
+});
+
 test('pre-start swaps use the replacement prescription and never inherit the old load', () => {
   const runner = loadRunner();
   seedPlan(runner, planWith([
@@ -567,6 +696,54 @@ test('signed-in preview edits update the saved server plan and retain a local fa
   assert.match(runner.toastCalls.at(-1)[0], /saved on this device/);
 });
 
+test('failed plan sync stays pending and loadPlan prefers and retries the newer local edit', async () => {
+  const runner = loadRunner();
+  seedPlan(runner, planWith([exercise('server-old'), exercise('b')]), {
+    'server-old': catalogExercise('server-old'),
+    b: catalogExercise('b'),
+    'local-new': catalogExercise('local-new')
+  });
+  vm.runInContext("currentUser = 'user@example.com'; currentSavedPlanId = 42;", runner);
+  runner.fetch = async (url, options = {}) => {
+    runner.fetchCalls.push({ url, options });
+    throw new Error('offline');
+  };
+
+  assert.equal(runner.swapDayExercise(0, 'local-new'), true);
+  await vm.runInContext('planEditSaveQueue', runner);
+  const pending = JSON.parse(runner.localStorage.getItem('workoutPlan'));
+  assert.equal(pending.unsynced, true);
+  assert.equal(pending.unsyncedPlanId, 42);
+  assert.ok(Number.isFinite(Date.parse(pending.unsyncedAt)));
+
+  const serverPlan = planWith([exercise('server-old'), exercise('b')]);
+  runner.window.location.search = '?planId=42';
+  runner.fetchCalls.length = 0;
+  runner.fetch = async (url, options = {}) => {
+    runner.fetchCalls.push({ url, options });
+    if (options.method === 'PUT') return { ok: true, status: 204 };
+    if (url === '/api/plans/42') return { ok: true, status: 200, json: async () => serverPlan };
+    if (url === '/api/runner/sessions') return { ok: true, status: 200, json: async () => [] };
+    throw new Error('Unexpected request: ' + url);
+  };
+
+  await runner.loadPlan();
+  await vm.runInContext('planEditSaveQueue', runner);
+
+  const puts = runner.fetchCalls.filter(call => call.options.method === 'PUT');
+  assert.equal(puts.length, 1);
+  assert.equal(puts[0].url, '/api/plans/42');
+  const sentPlan = JSON.parse(JSON.parse(puts[0].options.body).planJson);
+  assert.equal(sentPlan.plan[0].days[0].exercises[0].id, 'local-new');
+  assert.equal(Object.prototype.hasOwnProperty.call(sentPlan, 'unsynced'), false);
+  assert.equal(vm.runInContext('previewSelectedDay().exercises[0].id', runner), 'local-new');
+
+  const synced = JSON.parse(runner.localStorage.getItem('workoutPlan'));
+  assert.equal(Object.prototype.hasOwnProperty.call(synced, 'unsynced'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(synced, 'unsyncedAt'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(synced, 'unsyncedPlanId'), false);
+});
+
 test('alternatives include Wall Sit, expand umbrella muscles, rank relevance, and cap at 15 with a filter', async () => {
   const runner = loadRunner();
   const original = exercise('original', {
@@ -590,19 +767,34 @@ test('alternatives include Wall Sit, expand umbrella muscles, rank relevance, an
     avoidFor: ['knee', 'patellar'],
     mechanics: { hip: 'squat' }
   });
+  catalog['zz-late-match'] = catalogExercise('zz-late-match', {
+    name: 'Needle beyond cap',
+    primary: ['quadriceps'],
+    mechanics: { hip: 'hinge' }
+  });
   seedPlan(runner, planWith([original]), catalog);
 
   const alternatives = JSON.parse(vm.runInContext(
     'JSON.stringify(swapAlternatives(previewSelectedDay().exercises[0]).map(ex => ex.id))', runner));
-  assert.equal(alternatives.length, 15);
+  assert.equal(alternatives.length, 20);
   assert.equal(alternatives[0], 'z-match');
   assert.ok(alternatives.includes('wall-sit'));
+  assert.equal(alternatives.at(-1), 'zz-late-match');
 
   await runner.openSwapPicker(0, 'previewSwapPicker');
   const html = runner.document.getElementById('previewSwapPicker-0').innerHTML;
   assert.equal((html.match(/data-swap-choice=/g) || []).length, 15);
   assert.ok(html.includes('placeholder="Filter alternatives"'));
   assert.ok(html.includes('data-swap-choice="wall-sit"'));
+  assert.ok(!html.includes('data-swap-choice="zz-late-match"'));
+
+  const listId = 'previewSwapPicker-0-alternatives';
+  const filter = runner.document.getElementById(listId + '-filter');
+  filter.value = 'beyond cap';
+  filter.listeners.input[0]();
+  const filteredHtml = runner.document.getElementById(listId).innerHTML;
+  assert.ok(filteredHtml.includes('data-swap-choice="zz-late-match"'));
+  assert.equal((filteredHtml.match(/data-swap-choice=/g) || []).length, 1);
 
   const appSource = fs.readFileSync(path.join(__dirname, '..', 'WorkoutPlanner.Api', 'wwwroot', 'js', 'app.js'), 'utf8');
   const longevityIds = appSource.match(/LONGEVITY_ONLY_EXERCISE_IDS\s*=\s*new Set\(\[[\s\S]*?\]\)/)[0];
@@ -636,6 +828,68 @@ test('opt-in paused swap updates the session saved week/day instead of the selec
   assert.equal(days[0].exercises[1].id, 'alt');
   assert.equal(days[1].exercises[0].id, 'other');
   assert.ok(runner.localStorage.getItem('workoutPlan').includes('alt'));
+});
+
+test('a session-only swap followed by Keep for future workouts updates the original plan move', () => {
+  const runner = loadRunner();
+  const session = [exercise('a'), exercise('b'), exercise('c')];
+  seedPlan(runner, planWith(session), {
+    a: catalogExercise('a'),
+    b: catalogExercise('b'),
+    c: catalogExercise('c'),
+    first: catalogExercise('first'),
+    second: catalogExercise('second')
+  });
+  vm.runInContext(`
+    sessionExercises = ${JSON.stringify(session)};
+    currentExerciseIndex = 1;
+    currentSetIndex = 0;
+    phase = 'work';
+    isPaused = true;
+    pauseStartTime = 20000;
+  `, runner);
+
+  assert.equal(runner.swapPausedExercise('first'), true);
+  assert.equal(vm.runInContext('previewSelectedDay().exercises[1].id', runner), 'b');
+  runner.document.getElementById('pausedKeepSwap').checked = true;
+  assert.equal(runner.swapPausedExercise('second'), true);
+
+  const state = JSON.parse(vm.runInContext(`JSON.stringify({
+    running: sessionExercises[currentExerciseIndex],
+    plan: previewSelectedDay().exercises[1]
+  })`, runner));
+  assert.equal(state.running.id, 'second');
+  assert.equal(state.running.runnerPlanExerciseId, 'b');
+  assert.equal(state.running.runnerPlanExerciseIndex, 1);
+  assert.equal(state.plan.id, 'second');
+  assert.equal(JSON.parse(runner.localStorage.getItem('workoutPlan')).plan[0].days[0].exercises[1].id, 'second');
+});
+
+test('paused opt-in swap warns when the original plan move can no longer be found', () => {
+  const runner = loadRunner();
+  const session = [exercise('a'), exercise('b')];
+  seedPlan(runner, planWith(session), {
+    a: catalogExercise('a'),
+    b: catalogExercise('b'),
+    first: catalogExercise('first'),
+    second: catalogExercise('second')
+  });
+  vm.runInContext(`
+    sessionExercises = ${JSON.stringify(session)};
+    currentExerciseIndex = 1;
+    currentSetIndex = 0;
+    phase = 'work';
+    isPaused = true;
+    pauseStartTime = 20000;
+  `, runner);
+
+  assert.equal(runner.swapPausedExercise('first'), true);
+  vm.runInContext("previewSelectedDay().exercises[1].id = 'changed-elsewhere';", runner);
+  runner.document.getElementById('pausedKeepSwap').checked = true;
+  assert.equal(runner.swapPausedExercise('second'), true);
+  assert.equal(vm.runInContext('previewSelectedDay().exercises[1].id', runner), 'changed-elsewhere');
+  assert.match(runner.toastCalls.at(-1)[0], /saved plan could not be updated/);
+  assert.equal(runner.toastCalls.at(-1)[1], 'error');
 });
 
 test('paused picker loads an unloaded catalog on demand', async () => {

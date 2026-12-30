@@ -139,8 +139,9 @@ public static class LongevityLegsCatalog
     ///    <paramref name="restrictions"/> contains one of its tags.
     /// 3. <see cref="Regressions"/>[(pattern, "no-equipment")].
     /// Within a tier, ids are walked in order. The first allowed id present in the pool and
-    /// not in <paramref name="recent"/> wins. If every allowed id present is recent, the first
-    /// allowed present id wins. The first tier that yields a result stops the search.
+    /// not in <paramref name="recent"/> wins. An unused lower-tier option is preferred over a
+    /// recently-used higher-tier option. If every allowed id across all tiers is recent, the
+    /// first allowed present id from the earliest tier wins.
     /// Allowed(e): e.AvoidFor has no tag in restrictions (ordinal, case-insensitive), except
     /// that when e.Id is in <see cref="KneeSafeIds"/> and rehab contains "knee" or "patellar",
     /// the "knee" and "patellar" tags are ignored for e. All other restricted tags still block.
@@ -161,9 +162,26 @@ public static class LongevityLegsCatalog
         var normPattern = pattern.ToLowerInvariant();
         var group = EquivalenceGroups[normPattern];
 
-        var picked = TryPick(group, pool, restrictions, rehab, recent);
+        Exercise? recentFallback = null;
+        string? recentFallbackReason = null;
+
+        LongevityPick? TryTier(IReadOnlyList<string> ids, string? tierReason)
+        {
+            var unused = TryPick(ids, pool, restrictions, rehab, recent, out var firstAllowed);
+            if (unused is not null)
+                return new LongevityPick(unused, tierReason);
+
+            if (recentFallback is null && firstAllowed is not null)
+            {
+                recentFallback = firstAllowed;
+                recentFallbackReason = tierReason;
+            }
+            return null;
+        }
+
+        var picked = TryTier(group, null);
         if (picked is not null)
-            return new LongevityPick(picked, null);
+            return picked;
 
         foreach (var limitation in ActiveLimitationOrder)
         {
@@ -171,15 +189,18 @@ public static class LongevityLegsCatalog
                 continue;
 
             var regressionIds = Regressions[normPattern][limitation];
-            picked = TryPick(regressionIds, pool, restrictions, rehab, recent);
+            picked = TryTier(regressionIds, LimitationReasons[limitation]);
             if (picked is not null)
-                return new LongevityPick(picked, LimitationReasons[limitation]);
+                return picked;
         }
 
         var noEquipmentIds = Regressions[normPattern][NoEquipmentLimitation];
-        picked = TryPick(noEquipmentIds, pool, restrictions, rehab, recent);
+        picked = TryTier(noEquipmentIds, "Bodyweight option chosen because the usual equipment isn't selected.");
         if (picked is not null)
-            return new LongevityPick(picked, "Bodyweight option chosen because the usual equipment isn't selected.");
+            return picked;
+
+        if (recentFallback is not null)
+            return new LongevityPick(recentFallback, recentFallbackReason);
 
         var reason = $"No {pattern} option fits your equipment and restrictions.";
         if (IsLimitationActive(KneeLimitation, restrictions) && !HasKneeOrPatellarRehab(rehab))
@@ -193,9 +214,10 @@ public static class LongevityLegsCatalog
         IReadOnlyCollection<Exercise> pool,
         IReadOnlyCollection<string>? restrictions,
         IReadOnlyCollection<string>? rehab,
-        IReadOnlyCollection<string>? recent)
+        IReadOnlyCollection<string>? recent,
+        out Exercise? firstAllowed)
     {
-        Exercise? firstAllowed = null;
+        firstAllowed = null;
 
         foreach (var id in ids)
         {
@@ -213,7 +235,7 @@ public static class LongevityLegsCatalog
                 return exercise;
         }
 
-        return firstAllowed;
+        return null;
     }
 
     private static bool IsAllowed(Exercise exercise, IReadOnlyCollection<string>? restrictions, IReadOnlyCollection<string>? rehab)

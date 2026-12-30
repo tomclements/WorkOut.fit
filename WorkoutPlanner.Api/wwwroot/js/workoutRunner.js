@@ -137,6 +137,9 @@ let lastLoads = null;         // { exerciseId: kg } from most recent session
 let lastLoadsFetchPromise = null;  // dedup: track in-flight fetch
 let previewRenderInFlight = false; // guard: avoid concurrent preview renders
 let planEditSaveQueue = Promise.resolve();
+let planEditRetry = null;
+let lastPlanEditTimestampMs = 0;
+let overflowWeightRowSync = null;
 let sessionSourceDaySignature = null;
 
 const setupScreen = document.getElementById('setupScreen');
@@ -270,13 +273,17 @@ document.addEventListener('DOMContentLoaded', () => {
   wire(byId('volumeSlider'), 'change', onVolumeChange);
   wire(window, 'beforeunload', handleBeforeUnload);
   wire(window, 'pagehide', persistSessionSnapshot);
+  wire(window, 'online', () => { retryUnsyncedPlanEdit(); });
 
   // Global auth: update local currentUser when auth state changes
   wire(window, 'auth-changed', (e) => {
     const { user } = e.detail;
     currentUser = user;
     if (userLabel) userLabel.textContent = user || '';
-    if (user) fetchLastLoadsIfSignedIn();
+    if (user) {
+      retryUnsyncedPlanEdit();
+      fetchLastLoadsIfSignedIn();
+    }
   });
 
   // Session options overflow (⋯)
@@ -367,6 +374,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
   }
+  overflowWeightRowSync = syncOverflowWeightRow;
 
   if (overflowWeightInput) {
     wire(overflowWeightInput, 'input', () => {
@@ -752,6 +760,7 @@ async function initAsyncSetup() {
   } catch { /* ignore */ }
   currentUser = window.currentUser;
   if (userLabel && currentUser) userLabel.textContent = currentUser;
+  if (currentUser) retryUnsyncedPlanEdit();
 
   // Prefill working weights from last session now that auth is known
   fetchLastLoadsIfSignedIn();
@@ -952,22 +961,88 @@ function applyMusicStyleCoexistence(prevStyle, nextStyle) {
   if (!shouldArmSilentKeepAlive()) stopSilentAudioKeepAlive();
 }
 
+function readLocalWorkoutPlan() {
+  try {
+    const raw = localStorage.getItem('workoutPlan');
+    if (!raw) return null;
+    const plan = JSON.parse(raw);
+    return plan && typeof plan === 'object' ? plan : null;
+  } catch {
+    return null;
+  }
+}
+
+function planJsonForServer(plan) {
+  const clean = { ...plan };
+  delete clean.unsynced;
+  delete clean.unsyncedAt;
+  delete clean.unsyncedPlanId;
+  return JSON.stringify(clean);
+}
+
+function unsyncedLocalPlanFor(savedPlanId) {
+  const local = readLocalWorkoutPlan();
+  if (!local || local.unsynced !== true || !local.unsyncedAt || savedPlanId == null) return null;
+  let pendingId = local.unsyncedPlanId;
+  if (pendingId == null) {
+    try { pendingId = localStorage.getItem('workoutPlanSavedId'); } catch { /* ignore */ }
+  }
+  // A pending edit is newer than the last server copy confirmed by this device.
+  return String(pendingId) === String(savedPlanId) ? local : null;
+}
+
+function nextPlanEditTimestamp() {
+  lastPlanEditTimestampMs = Math.max(Date.now(), lastPlanEditTimestampMs + 1);
+  return new Date(lastPlanEditTimestampMs).toISOString();
+}
+
+function storeUnsyncedLocalPlan(planJson, savedPlanId, editedAt) {
+  const local = JSON.parse(planJson);
+  local.unsynced = true;
+  local.unsyncedAt = editedAt;
+  local.unsyncedPlanId = savedPlanId;
+  localStorage.setItem('workoutPlan', JSON.stringify(local));
+  if (currentPlan) {
+    currentPlan.unsynced = true;
+    currentPlan.unsyncedAt = editedAt;
+    currentPlan.unsyncedPlanId = savedPlanId;
+  }
+}
+
+function clearUnsyncedLocalPlan(savedPlanId, editedAt) {
+  const local = unsyncedLocalPlanFor(savedPlanId);
+  if (!local || local.unsyncedAt !== editedAt) return;
+  delete local.unsynced;
+  delete local.unsyncedAt;
+  delete local.unsyncedPlanId;
+  try { localStorage.setItem('workoutPlan', JSON.stringify(local)); } catch { /* ignore */ }
+  if (currentPlan?.unsyncedAt === editedAt && String(currentPlan.unsyncedPlanId) === String(savedPlanId)) {
+    delete currentPlan.unsynced;
+    delete currentPlan.unsyncedAt;
+    delete currentPlan.unsyncedPlanId;
+  }
+}
+
 async function loadPlan() {
   const params = new URLSearchParams(window.location.search);
   const planId = params.get('planId');
 
   if (planId) {
+    currentSavedPlanId = parseInt(planId, 10);
     try {
       const res = await fetch(`/api/plans/${planId}`, { credentials: 'include' });
       if (!res.ok) throw new Error('Could not load saved plan. Make sure you are signed in.');
-      currentPlan = await res.json();
-      currentSavedPlanId = parseInt(planId, 10);
+      const serverPlan = await res.json();
+      currentPlan = unsyncedLocalPlanFor(currentSavedPlanId) || serverPlan;
       try {
         localStorage.setItem('workoutPlanSavedId', String(currentSavedPlanId));
       } catch { /* ignore */ }
     } catch (err) {
-      showLoadError(err.message);
-      return;
+      currentPlan = unsyncedLocalPlanFor(currentSavedPlanId);
+      if (!currentPlan) {
+        showLoadError(err.message);
+        return;
+      }
     }
   } else {
     // Check for a saved plan ID in localStorage (set by runPlan or saveCurrentPlan)
@@ -976,10 +1051,12 @@ async function loadPlan() {
       try {
         const res = await fetch(`/api/plans/${savedId}`, { credentials: 'include' });
         if (!res.ok) throw new Error('Could not load saved plan.');
-        currentPlan = await res.json();
+        const serverPlan = await res.json();
         currentSavedPlanId = parseInt(savedId, 10);
+        currentPlan = unsyncedLocalPlanFor(currentSavedPlanId) || serverPlan;
       } catch {
-        // Fall through to localStorage plan
+        // Fall through to a pending edit or the regular localStorage plan.
+        currentPlan = unsyncedLocalPlanFor(parseInt(savedId, 10)) || currentPlan;
       }
     }
     if (!currentPlan) {
@@ -1027,6 +1104,7 @@ async function loadPlan() {
   await defaultToNextWorkoutDay();
 
   renderDayPreview();
+  if (currentUser) retryUnsyncedPlanEdit();
 }
 
 function showLoadError(message) {
@@ -1551,7 +1629,11 @@ async function _renderDayPreviewInner() {
     moves.querySelectorAll('[data-runner-unit]').forEach(btn => {
       btn.addEventListener('click', () => {
         const newUnit = btn.getAttribute('data-runner-unit');
-        if (newUnit === getRunnerWeightUnit()) return;
+        const oldUnit = getRunnerWeightUnit();
+        if (newUnit === oldUnit) return;
+        // Read edited values while their displays still use the old unit. Untouched
+        // last-session suggestions remain non-explicit and are converted on render.
+        capturePreviewWorkingWeights(previewSelectedDay(), oldUnit);
         try { localStorage.setItem(WEIGHT_UNIT_KEY, newUnit); } catch { /* ignore */ }
         // Update unit toggle button styles
         document.querySelectorAll('[data-runner-unit]').forEach(b => {
@@ -1559,16 +1641,19 @@ async function _renderDayPreviewInner() {
           const isLb = b.getAttribute('data-runner-unit') === 'lb';
           b.className = `px-2 py-1 ${isSelected ? 'bg-blue-600 text-white' : 'bg-white text-gray-700 hover:bg-gray-50'} transition${isLb ? ' border-l border-gray-300' : ''}`;
         });
-        // Re-render to refresh Try Y labels with the new unit (preserves typed values)
-        refreshPreviewHints();
-        // If overflow is open, re-sync its weight row for the new unit
-        if (overflowModal && !overflowModal.classList.contains('hidden')) syncOverflowWeightRow();
+        // The old-unit values are already captured; do not read the displays again
+        // after the unit changes. Re-render only to refresh values and Try Y labels.
+        renderDayPreview();
+        // If overflow is open, re-sync its weight row for the new unit.
+        const openOverflowModal = document.getElementById('overflowModal');
+        if (openOverflowModal && !openOverflowModal.classList.contains('hidden')
+            && typeof overflowWeightRowSync === 'function') overflowWeightRowSync();
       });
     });
   }
 
   moves.querySelectorAll('[data-working-weight-index]').forEach(input => {
-    input.addEventListener('input', () => {
+    const captureEditedInput = () => {
       input.style.boxShadow = '';
       input.removeAttribute('aria-invalid');
       input.setAttribute('data-working-weight-explicit', 'true');
@@ -1578,7 +1663,9 @@ async function _renderDayPreviewInner() {
       if (ex && input.getAttribute('data-exercise-id') === ex.id) {
         ex.workingWeightKg = displayWeightToKg(input.value, getRunnerWeightUnit());
       }
-    });
+    };
+    input.addEventListener('input', captureEditedInput);
+    input.addEventListener('change', captureEditedInput);
   });
 
   // Try Y button: fills the weight input with the suggested value
@@ -1648,7 +1735,7 @@ async function fetchLastLoadsIfSignedIn() {
     .then(data => {
       if (data && typeof data === 'object') lastLoads = data;
       // Re-render so Try Y buttons appear (applyLastLoads fills blank inputs after render)
-      refreshPreviewHints();
+      return refreshPreviewHints();
     })
     .catch(() => { /* ignore; fields stay blank */ })
     .finally(() => { lastLoadsFetchPromise = null; });
@@ -1806,7 +1893,7 @@ function swapAlternatives(ex, exercises) {
     // Injury restrictions: no overlap with avoidFor — unless rehab matches
     if (!matchesRehab(c) && (c.avoidFor || []).some(t => restrictions.includes(t.toLowerCase()))) return false;
     return true;
-  }).sort((a, b) => relevance(b) - relevance(a) || a.name.localeCompare(b.name)).slice(0, 15);
+  }).sort((a, b) => relevance(b) - relevance(a) || a.name.localeCompare(b.name));
 }
 
 function swapChoiceButtonsHtml(alternatives, listId) {
@@ -1826,7 +1913,7 @@ function renderSwapPickerContents(container, alternatives, listId, onSelect) {
   container.innerHTML = `
     <label class="sr-only" for="${escapeHtmlRunner(filterId)}">Filter swap alternatives</label>
     <input id="${escapeHtmlRunner(filterId)}" type="search" placeholder="Filter alternatives" class="swap-alternative-filter w-full border border-gray-300 rounded-md px-3 py-2 text-sm mb-2" />
-    <div id="${escapeHtmlRunner(listId)}" class="space-y-2">${swapChoiceButtonsHtml(alternatives, listId)}</div>`;
+    <div id="${escapeHtmlRunner(listId)}" class="space-y-2">${swapChoiceButtonsHtml(alternatives.slice(0, 15), listId)}</div>`;
   container._swapSelect = onSelect;
   if (!container._swapClickWired) {
     container._swapClickWired = true;
@@ -1841,7 +1928,7 @@ function renderSwapPickerContents(container, alternatives, listId, onSelect) {
     filter.addEventListener('input', () => {
       const query = filter.value.trim().toLowerCase();
       const filtered = alternatives.filter(a => a.name.toLowerCase().includes(query) ||
-        (a.primary || []).some(p => p.toLowerCase().includes(query)));
+        (a.primary || []).some(p => p.toLowerCase().includes(query))).slice(0, 15);
       list.innerHTML = swapChoiceButtonsHtml(filtered, listId) ||
         '<p class="text-xs text-gray-500">No alternatives match that filter.</p>';
     });
@@ -1866,14 +1953,14 @@ async function openSwapPicker(index, pickerPrefix = 'swapPicker') {
   picker.classList.remove('hidden');
 }
 
-function capturePreviewWorkingWeights(day) {
+function capturePreviewWorkingWeights(day, displayUnit = getRunnerWeightUnit()) {
   if (!day) return;
-  const unit = getRunnerWeightUnit();
   document.querySelectorAll('[data-working-weight-index]').forEach(input => {
+    if (input.getAttribute('data-working-weight-explicit') !== 'true') return;
     const index = parseInt(input.getAttribute('data-working-weight-index'), 10);
     const ex = day.exercises[index];
     if (!ex || input.getAttribute('data-exercise-id') !== ex.id) return;
-    ex.workingWeightKg = displayWeightToKg(input.value, unit);
+    ex.workingWeightKg = displayWeightToKg(input.value, displayUnit);
   });
 }
 
@@ -1908,17 +1995,7 @@ function swappedExercise(old, cat, useNewPrescription = false) {
   };
 }
 
-function persistDayExerciseEdit(day) {
-  day.estimatedMinutes = estimateDayMinutes(day);
-  const planJson = JSON.stringify(currentPlan);
-  try {
-    localStorage.setItem('workoutPlan', planJson);
-  } catch { /* ignore */ }
-
-  const savedPlanId = resolveSavedPlanId();
-  const signedIn = currentUser || window.currentUser;
-  if (!signedIn || savedPlanId == null || typeof fetch !== 'function') return Promise.resolve();
-
+function queuePlanEditSave(savedPlanId, planJson, editedAt) {
   // Serialize writes so rapid edits cannot finish out of order on the server.
   planEditSaveQueue = planEditSaveQueue.catch(() => {}).then(async () => {
     const res = await fetch(`/api/plans/${savedPlanId}`, {
@@ -1928,6 +2005,8 @@ function persistDayExerciseEdit(day) {
       body: JSON.stringify({ planJson })
     });
     if (!res.ok) throw new Error(`Server error ${res.status}`);
+    // An older request must not clear a newer edit's pending marker.
+    clearUnsyncedLocalPlan(savedPlanId, editedAt);
   }).catch(err => {
     console.warn('Could not sync plan edit; local copy retained.', err);
     if (typeof showToast === 'function') {
@@ -1935,6 +2014,40 @@ function persistDayExerciseEdit(day) {
     }
   });
   return planEditSaveQueue;
+}
+
+function retryUnsyncedPlanEdit() {
+  const signedIn = currentUser || window.currentUser;
+  if (!signedIn || typeof fetch !== 'function') return Promise.resolve();
+  const local = readLocalWorkoutPlan();
+  if (!local || local.unsynced !== true || !local.unsyncedAt) return Promise.resolve();
+  const savedPlanId = Number(local.unsyncedPlanId ?? resolveSavedPlanId());
+  if (!Number.isFinite(savedPlanId)) return Promise.resolve();
+
+  const key = `${savedPlanId}:${local.unsyncedAt}`;
+  if (planEditRetry?.key === key) return planEditRetry.promise;
+  const promise = queuePlanEditSave(savedPlanId, planJsonForServer(local), local.unsyncedAt);
+  const retry = { key, promise };
+  planEditRetry = retry;
+  promise.then(() => {
+    if (planEditRetry === retry) planEditRetry = null;
+  });
+  return promise;
+}
+
+function persistDayExerciseEdit(day) {
+  day.estimatedMinutes = estimateDayMinutes(day);
+  const savedPlanId = resolveSavedPlanId();
+  const planJson = planJsonForServer(currentPlan);
+  const editedAt = savedPlanId == null ? null : nextPlanEditTimestamp();
+  try {
+    if (savedPlanId == null) localStorage.setItem('workoutPlan', planJson);
+    else storeUnsyncedLocalPlan(planJson, savedPlanId, editedAt);
+  } catch { /* ignore */ }
+
+  const signedIn = currentUser || window.currentUser;
+  if (!signedIn || savedPlanId == null || typeof fetch !== 'function') return Promise.resolve();
+  return queuePlanEditSave(savedPlanId, planJson, editedAt);
 }
 
 function refreshDayExerciseEdit() {
@@ -2707,6 +2820,12 @@ function swapPausedExercise(newId) {
   const planExerciseIndex = currentExerciseIndex -
     sessionExercises.slice(0, currentExerciseIndex).filter(ex => ex.isSwapHistory).length;
   const replacement = swappedExercise(old, cat, true);
+  // A session-only swap changes the running id but not the plan id. Preserve the
+  // plan identity across any number of swaps so a later opt-in can find its move.
+  replacement.runnerPlanExerciseIndex = Number.isInteger(old.runnerPlanExerciseIndex)
+    ? old.runnerPlanExerciseIndex
+    : planExerciseIndex;
+  replacement.runnerPlanExerciseId = old.runnerPlanExerciseId || old.id;
   const oldSets = Math.max(1, parseInt(old.sets, 10) || 1);
   const elapsedSets = Math.max(0, Math.min(currentSetIndex, oldSets));
   const completedSets = (old.completedSets || []).slice(0, elapsedSets);
@@ -2725,12 +2844,26 @@ function swapPausedExercise(newId) {
   currentSetIndex = 0;
 
   // Paused swaps are session-only unless the user explicitly opts into a saved-plan edit.
+  let keepSaveFailed = false;
   if (keep?.checked) {
     const day = runningPlanDay();
-    if (day?.exercises?.[planExerciseIndex]?.id === old.id) {
-      day.exercises[planExerciseIndex] = swappedExercise(day.exercises[planExerciseIndex], cat, true);
+    let targetIndex = replacement.runnerPlanExerciseIndex;
+    let planExercise = day?.exercises?.[targetIndex];
+    if (!planExercise || (planExercise.id !== old.id && planExercise.id !== replacement.runnerPlanExerciseId)) {
+      targetIndex = day?.exercises?.findIndex(ex =>
+        ex.id === old.id || ex.id === replacement.runnerPlanExerciseId) ?? -1;
+      planExercise = targetIndex >= 0 ? day.exercises[targetIndex] : null;
+    }
+    if (planExercise) {
+      day.exercises[targetIndex] = swappedExercise(planExercise, cat, true);
+      replacement.runnerPlanExerciseIndex = targetIndex;
       sessionSourceDaySignature = planDaySignature(day);
       persistDayExerciseEdit(day);
+    } else {
+      keepSaveFailed = true;
+      if (typeof showToast === 'function') {
+        showToast('Swapped for this session, but the saved plan could not be updated.', 'error');
+      }
     }
   }
 
@@ -2754,7 +2887,7 @@ function swapPausedExercise(newId) {
 
   updatePauseUI();
   saveSessionState();
-  if (typeof showToast === 'function') showToast(`Swapped to ${cat.name}`, 'success');
+  if (!keepSaveFailed && typeof showToast === 'function') showToast(`Swapped to ${cat.name}`, 'success');
   return true;
 }
 
