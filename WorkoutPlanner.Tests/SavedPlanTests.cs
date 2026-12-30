@@ -41,6 +41,14 @@ public class SavedPlanTests : IClassFixture<TestWebApplicationFactory>
         return (await response.Content.ReadFromJsonAsync<PlanResponse>())!;
     }
 
+    private static async Task<int> SavePlanAsync(HttpClient client, string name, string planJson)
+    {
+        var response = await client.PostAsJsonAsync("/api/plans/save", new { name, planJson });
+        response.EnsureSuccessStatusCode();
+        var saved = await response.Content.ReadFromJsonAsync<Dictionary<string, JsonElement>>();
+        return saved!["id"].GetInt32();
+    }
+
     [Fact]
     public async Task SavePlan_RequiresAuthentication()
     {
@@ -134,5 +142,72 @@ public class SavedPlanTests : IClassFixture<TestWebApplicationFactory>
 
         var load = await user2.GetAsync($"/api/plans/{id}");
         Assert.Equal(HttpStatusCode.NotFound, load.StatusCode);
+    }
+
+    [Fact]
+    public async Task UpdatePlan_RequiresAuthentication()
+    {
+        var client = _factory.CreateClient();
+        var response = await client.PutAsJsonAsync("/api/plans/1", new { planJson = "{\"plan\":[]}" });
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task UpdateSavedPlan_ReplacesJsonAndPreservesName()
+    {
+        var client = CreateAuthenticatedClient(out _);
+        var original = await GeneratePlanAsync(client);
+        var id = await SavePlanAsync(client, "Original name", JsonSerializer.Serialize(original));
+        const string updatedJson = "{\"plan\":[],\"criteria\":{\"weeks\":2}}";
+
+        var update = await client.PutAsJsonAsync($"/api/plans/{id}", new { planJson = updatedJson });
+        Assert.Equal(HttpStatusCode.NoContent, update.StatusCode);
+
+        using var loaded = JsonDocument.Parse(await client.GetStringAsync($"/api/plans/{id}"));
+        Assert.Equal(2, loaded.RootElement.GetProperty("criteria").GetProperty("weeks").GetInt32());
+        Assert.Empty(loaded.RootElement.GetProperty("plan").EnumerateArray());
+
+        var plans = await client.GetFromJsonAsync<List<Dictionary<string, JsonElement>>>("/api/plans");
+        var saved = Assert.Single(plans!);
+        Assert.Equal("Original name", saved["name"].GetString());
+    }
+
+    [Fact]
+    public async Task UpdateOtherUsersPlan_ReturnsNotFoundWithoutChangingIt()
+    {
+        var owner = CreateAuthenticatedClient(out _);
+        var other = CreateAuthenticatedClient(out _);
+        const string originalJson = "{\"plan\":[]}";
+        var id = await SavePlanAsync(owner, "Private", originalJson);
+
+        var update = await other.PutAsJsonAsync($"/api/plans/{id}", new
+        {
+            planJson = "{\"plan\":[1]}"
+        });
+        Assert.Equal(HttpStatusCode.NotFound, update.StatusCode);
+        Assert.Equal(originalJson, await owner.GetStringAsync($"/api/plans/{id}"));
+    }
+
+    [Fact]
+    public async Task UpdateMissingPlan_ReturnsNotFound()
+    {
+        var client = CreateAuthenticatedClient(out _);
+        var response = await client.PutAsJsonAsync("/api/plans/999999", new { planJson = "{\"plan\":[]}" });
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("not json")]
+    [InlineData("{}")]
+    [InlineData("{\"plan\":{}}")]
+    public async Task UpdateSavedPlan_RejectsInvalidPlanJson(string planJson)
+    {
+        var client = CreateAuthenticatedClient(out _);
+        var id = await SavePlanAsync(client, "Valid", "{\"plan\":[]}");
+
+        var response = await client.PutAsJsonAsync($"/api/plans/{id}", new { planJson });
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("{\"plan\":[]}", await client.GetStringAsync($"/api/plans/{id}"));
     }
 }

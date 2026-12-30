@@ -53,6 +53,19 @@ public static class PlanEndpoints
             return Results.Content(plan.PlanJson, "application/json");
         }).RequireAuthorization();
 
+        app.MapPut("/api/plans/{id:int}", async (int id, UpdatePlanRequest req, ClaimsPrincipal user, AppDbContext db) =>
+        {
+            var userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrEmpty(userId)) return Results.Unauthorized();
+
+            var plan = await db.SavedPlans.FirstOrDefaultAsync(p => p.Id == id && p.UserId == userId);
+            if (plan == null) return Results.NotFound();
+
+            plan.PlanJson = req.PlanJson!;
+            await db.SaveChangesAsync();
+            return Results.NoContent();
+        }).RequireAuthorization().WithValidation<UpdatePlanRequest>();
+
         app.MapDelete("/api/plans/{id:int}", async (int id, ClaimsPrincipal user, AppDbContext db) =>
         {
             var userId = user.FindFirstValue(ClaimTypes.NameIdentifier);

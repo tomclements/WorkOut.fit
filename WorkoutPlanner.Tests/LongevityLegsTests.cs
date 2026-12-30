@@ -341,8 +341,11 @@ public class LongevityLegsTests : IClassFixture<TestWebApplicationFactory>
                     int sets = ex!["sets"]!.GetValue<int>();
                     string reps = ex["repsDisplay"]!.GetValue<string>();
                     Assert.InRange(sets, 2, 3);
-                    Assert.True(reps == "8-15" || reps == "8-12 per leg",
-                        $"Unexpected reps display: {reps}");
+                    if (ex["isTimeBased"]?.GetValue<bool>() == true)
+                        Assert.Matches(@"^\d+-\d+ sec$", reps);
+                    else
+                        Assert.True(reps == "8-15" || reps == "8-12 per leg",
+                            $"Unexpected reps display: {reps}");
                     if (isDeload)
                         Assert.Equal(2, sets);
                 }
@@ -367,6 +370,8 @@ public class LongevityLegsTests : IClassFixture<TestWebApplicationFactory>
         var allowedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var pattern in LongevityLegsCatalog.Patterns)
         {
+            foreach (var id in LongevityLegsCatalog.EquivalenceGroups[pattern])
+                allowedIds.Add(id);
             foreach (var id in LongevityLegsCatalog.Ladders[pattern])
                 allowedIds.Add(id);
             foreach (var kvp in LongevityLegsCatalog.Regressions[pattern])
@@ -740,9 +745,9 @@ public class LongevityLegsTests : IClassFixture<TestWebApplicationFactory>
         Assert.Equal(request.weeks, byWeek.Count);
         AssertUncoveredSemantics(json, byWeek);
 
-        // Known seed-7 shape: week 3 places nothing; calf (W1/W4) and lunge are picked, so not plan-level.
-        Assert.Equal(new[] { 3, 3, 0, 3 }, json["longevityLegs"]!["coveredSessionsPerWeek"]!.AsArray().Select(x => x!.GetValue<int>()));
-        Assert.Equal(LongevityLegsCatalog.Patterns, byWeek[2]);
+        // Known seed-7 shape after Wall Sit joined the general pool: week 3 now covers hinge and lunge.
+        Assert.Equal(new[] { 3, 3, 2, 3 }, json["longevityLegs"]!["coveredSessionsPerWeek"]!.AsArray().Select(x => x!.GetValue<int>()));
+        Assert.Equal(new[] { "squat", "calf", "step-up" }, byWeek[2]);
         var planUncovered = json["longevityLegs"]!["uncoveredPatterns"]!.AsArray().Select(x => x!.GetValue<string>()).ToList();
         Assert.Equal(new[] { "step-up" }, planUncovered);
     }

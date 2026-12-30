@@ -236,7 +236,8 @@ public class ExerciseDataTests : IClassFixture<TestWebApplicationFactory>
             "hip-hinge-dowel",
             "single-leg-rdl-supported",
             "banded-rdl",
-            "belt-squat"
+            "belt-squat",
+            "wall-sit"
         };
 
         foreach (var id in ids)
@@ -247,8 +248,11 @@ public class ExerciseDataTests : IClassFixture<TestWebApplicationFactory>
             var ex = matches[0];
             Assert.NotNull(ex.Mechanics);
             Assert.Equal("legs", ex.Slot);
-            Assert.True(ex.RepsMin >= 8);
-            Assert.True(ex.RepsMax <= 15);
+            if (!ex.IsTimeBased)
+            {
+                Assert.True(ex.RepsMin >= 8);
+                Assert.True(ex.RepsMax <= 15);
+            }
             Assert.True(ex.RepsMin <= ex.RepsMax);
 
             var expected = InjuryRules.ComputeAvoidance(ex);
@@ -257,6 +261,34 @@ public class ExerciseDataTests : IClassFixture<TestWebApplicationFactory>
                     .SequenceEqual(ex.AvoidFor.OrderBy(t => t, StringComparer.OrdinalIgnoreCase)),
                 $"{ex.Name}: mechanics-derived tags {string.Join(",", expected)} != stored {string.Join(",", ex.AvoidFor)}");
         }
+    }
+
+    [Fact]
+    public void WallSit_HasExpectedTimeBasedLibraryFields()
+    {
+        var matches = LoadExercises().Where(e =>
+            string.Equals(e.Id, "wall-sit", StringComparison.OrdinalIgnoreCase)).ToList();
+        var ex = Assert.Single(matches);
+
+        Assert.Equal("Wall Sit", ex.Name);
+        Assert.Equal(new[] { "bodyweight" }, ex.Equipment);
+        Assert.Equal("beginner", ex.Level);
+        Assert.Equal(new[] { "quadriceps" }, ex.Primary);
+        Assert.Equal(new[] { "glutes" }, ex.Secondary);
+        Assert.Equal("legs", ex.Slot);
+        Assert.Equal(3, ex.BaseSets);
+        Assert.True(ex.IsTimeBased);
+        Assert.Equal(20, ex.RepsMin);
+        Assert.Equal(30, ex.RepsMax);
+        Assert.Equal(30, ex.WorkDuration);
+        Assert.Equal(60, ex.RestSec);
+        Assert.Equal("static", ex.Force);
+        Assert.Equal("compound", ex.Mechanic);
+        Assert.Equal("squat", ex.Mechanics?.Hip);
+        Assert.Equal("deep", ex.Mechanics?.Knee);
+        Assert.Equal(new[] { "knee", "patellar" }, ex.AvoidFor);
+        Assert.Equal(ex.AvoidFor, InjuryRules.ComputeAvoidance(ex));
+        Assert.True(string.IsNullOrWhiteSpace(ex.ImageUrl));
     }
 
     [Fact]
@@ -487,6 +519,7 @@ public class ExerciseDataTests : IClassFixture<TestWebApplicationFactory>
         var ids = LongevityLegsCatalog.LongevityOnlyExerciseIds;
 
         Assert.Equal(12, ids.Count);
+        Assert.DoesNotContain("wall-sit", ids);
         Assert.All(ids, id =>
         {
             Assert.Contains(exercises, e =>

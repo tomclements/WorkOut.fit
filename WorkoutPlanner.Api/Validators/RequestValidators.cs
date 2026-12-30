@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentValidation;
 using WorkoutPlanner.Api.Models;
 
@@ -71,6 +72,35 @@ public class SavePlanRequestValidator : AbstractValidator<SavePlanRequest>
     {
         RuleFor(x => x.Name).NotEmpty().MaximumLength(200);
         RuleFor(x => x.PlanJson).NotEmpty();
+    }
+}
+
+public class UpdatePlanRequestValidator : AbstractValidator<UpdatePlanRequest>
+{
+    public UpdatePlanRequestValidator()
+    {
+        RuleFor(x => x.PlanJson)
+            .NotEmpty()
+            .MaximumLength(5_000_000)
+            .Must(BeValidPlanJson)
+            .WithMessage("PlanJson must be a JSON object containing a plan array.");
+    }
+
+    private static bool BeValidPlanJson(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return false;
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Object) return false;
+            return document.RootElement.EnumerateObject().Any(property =>
+                string.Equals(property.Name, "plan", StringComparison.OrdinalIgnoreCase) &&
+                property.Value.ValueKind == JsonValueKind.Array);
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 }
 

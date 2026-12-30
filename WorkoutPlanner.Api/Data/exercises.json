@@ -28401,5 +28401,45 @@
       "knee": "deep",
       "neckCompress": false
     }
+  },
+  {
+    "id": "wall-sit",
+    "name": "Wall Sit",
+    "equipment": [
+      "bodyweight"
+    ],
+    "level": "beginner",
+    "primary": [
+      "quadriceps"
+    ],
+    "secondary": [
+      "glutes"
+    ],
+    "slot": "legs",
+    "baseSets": 3,
+    "repsMin": 20,
+    "repsMax": 30,
+    "isTimeBased": true,
+    "workDuration": 30,
+    "restSec": 60,
+    "demoUrl": "https://www.youtube.com/results?search_query=Wall%20Sit%20exercise",
+    "avoidFor": [
+      "knee",
+      "patellar"
+    ],
+    "force": "static",
+    "mechanic": "compound",
+    "mechanics": {
+      "handSupport": false,
+      "chain": "open",
+      "shoulder": "neutral",
+      "elbow": "none",
+      "grip": "none",
+      "gripLoad": false,
+      "spine": "neutral",
+      "hip": "squat",
+      "knee": "deep",
+      "neckCompress": false
+    }
   }
 ]

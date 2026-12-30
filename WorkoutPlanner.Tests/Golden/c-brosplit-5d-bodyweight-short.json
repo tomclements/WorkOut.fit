@@ -1381,7 +1381,7 @@
           "day": "Wednesday",
           "focus": "Legs",
           "sessionStyle": "strength",
-          "estimatedMinutes": 20,
+          "estimatedMinutes": 19,
           "exercises": [
             {
               "id": "wu-high-knees",
@@ -1464,8 +1464,26 @@
               "demoAnimUrl": "/demos/wu-bw-squat.webp"
             },
             {
-              "id": "fast-skipping",
-              "name": "Fast Skipping",
+              "id": "flutter-kicks",
+              "name": "Flutter Kicks",
+              "slot": "legs",
+              "phase": "work",
+              "sets": 5,
+              "repsDisplay": "9-13",
+              "rest": 45,
+              "workDuration": 30,
+              "isTimeBased": false,
+              "primary": [
+                "glutes"
+              ],
+              "progression": "Chase a strong pump with controlled form; add reps or a small load when the top of the range feels easy.",
+              "demoUrl": "https://www.youtube.com/results?search_query=Flutter%20Kicks%20exercise",
+              "imageUrl": "https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/Flutter_Kicks/0.jpg",
+              "demoAnimUrl": "/demos/flutter-kicks.webp"
+            },
+            {
+              "id": "split-jump",
+              "name": "Split Jump",
               "slot": "legs",
               "phase": "work",
               "sets": 5,
@@ -1477,27 +1495,9 @@
                 "quadriceps"
               ],
               "progression": "Chase a strong pump with controlled form; add reps or a small load when the top of the range feels easy.",
-              "demoUrl": "https://www.youtube.com/results?search_query=Fast%20Skipping%20exercise",
-              "imageUrl": "https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/Fast_Skipping/0.jpg",
-              "demoAnimUrl": "/demos/fast-skipping.webp"
-            },
-            {
-              "id": "single-leg-glute-bridge",
-              "name": "Single Leg Glute Bridge",
-              "slot": "legs",
-              "phase": "work",
-              "sets": 6,
-              "repsDisplay": "9-13",
-              "rest": 45,
-              "workDuration": 30,
-              "isTimeBased": false,
-              "primary": [
-                "glutes"
-              ],
-              "progression": "Chase a strong pump with controlled form; add reps or a small load when the top of the range feels easy.",
-              "demoUrl": "https://www.youtube.com/results?search_query=Single%20Leg%20Glute%20Bridge%20exercise",
-              "imageUrl": "https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/Single_Leg_Glute_Bridge/0.jpg",
-              "demoAnimUrl": "/demos/single-leg-glute-bridge.webp"
+              "demoUrl": "https://www.youtube.com/results?search_query=Split%20Jump%20exercise",
+              "imageUrl": "https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/Split_Jump/0.jpg",
+              "demoAnimUrl": "/demos/split-jump.webp"
             },
             {
               "id": "cd-fig4",
@@ -2305,7 +2305,7 @@
           "day": "Wednesday",
           "focus": "Legs",
           "sessionStyle": "strength",
-          "estimatedMinutes": 22,
+          "estimatedMinutes": 20,
           "exercises": [
             {
               "id": "wu-high-knees",
@@ -2388,8 +2388,8 @@
               "demoAnimUrl": "/demos/wu-bw-squat.webp"
             },
             {
-              "id": "standing-long-jump",
-              "name": "Standing Long Jump",
+              "id": "star-jump",
+              "name": "Star Jump",
               "slot": "legs",
               "phase": "work",
               "sets": 6,
@@ -2401,31 +2401,33 @@
                 "quadriceps"
               ],
               "progression": "Chase a strong pump with controlled form; add reps or a small load when the top of the range feels easy.",
-              "demoUrl": "https://www.youtube.com/results?search_query=Standing%20Long%20Jump%20exercise",
-              "imageUrl": "https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/Standing_Long_Jump/0.jpg",
-              "demoAnimUrl": "/demos/standing-long-jump.webp"
+              "demoUrl": "https://www.youtube.com/results?search_query=Star%20Jump%20exercise",
+              "imageUrl": "https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/Star_Jump/0.jpg",
+              "demoAnimUrl": "/demos/star-jump.webp"
             },
             {
-              "id": "leg-lift",
-              "name": "Leg Lift",
-              "slot": "legs",
+              "id": "mountain-climbers",
+              "name": "Mountain Climbers",
+              "slot": "core",
               "phase": "work",
               "sets": 6,
-              "repsDisplay": "10-14",
-              "rest": 45,
+              "repsDisplay": "22-32",
+              "rest": 30,
               "workDuration": 30,
               "isTimeBased": false,
               "primary": [
-                "glutes"
+                "core",
+                "shoulders",
+                "legs"
               ],
               "progression": "Chase a strong pump with controlled form; add reps or a small load when the top of the range feels easy.",
-              "demoUrl": "https://www.youtube.com/results?search_query=Leg%20Lift%20exercise",
-              "imageUrl": "https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/Leg_Lift/0.jpg",
-              "demoAnimUrl": "/demos/leg-lift.webp"
+              "demoUrl": "https://exrx.net/WeightExercises/Plyometrics/BWMountainClimber",
+              "imageUrl": "https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/Mountain_Climbers/0.jpg",
+              "demoAnimUrl": "/demos/mountain-climbers.webp"
             },
             {
-              "id": "cd-fig4",
-              "name": "Figure-4 glute stretch",
+              "id": "cd-knees-chest",
+              "name": "Knees to chest",
               "slot": "cooldown",
               "phase": "cooldown",
               "sets": 1,
@@ -2434,13 +2436,14 @@
               "workDuration": 40,
               "isTimeBased": true,
               "primary": [
-                "glutes",
-                "hips"
+                "core",
+                "back",
+                "glutes"
               ],
-              "progression": "Seated or lying; ankle on opposite knee",
-              "demoUrl": "https://www.youtube.com/results?search_query=Figure-4%20glute%20stretch%20exercise%20mobility",
+              "progression": "Supine hug knees, rock gently",
+              "demoUrl": "https://www.youtube.com/results?search_query=Knees%20to%20chest%20exercise%20mobility",
               "imageUrl": null,
-              "demoAnimUrl": "/demos/cd-fig4.webp"
+              "demoAnimUrl": "/demos/cd-knees-chest.webp"
             },
             {
               "id": "cd-hip-flexor",
@@ -2510,26 +2513,6 @@
               "demoAnimUrl": "/demos/wu-march.webp"
             },
             {
-              "id": "wu-arm-circles",
-              "name": "Arm circles",
-              "slot": "warmup",
-              "phase": "warmup",
-              "sets": 1,
-              "repsDisplay": "35s",
-              "rest": 10,
-              "workDuration": 35,
-              "isTimeBased": true,
-              "primary": [
-                "shoulders",
-                "chest",
-                "back"
-              ],
-              "progression": "Small to large circles, both directions",
-              "demoUrl": "https://www.youtube.com/results?search_query=Arm%20circles%20exercise%20mobility",
-              "imageUrl": null,
-              "demoAnimUrl": "/demos/wu-arm-circles.webp"
-            },
-            {
               "id": "wu-scap-pushup",
               "name": "Scapular push-ups",
               "slot": "warmup",
@@ -2548,6 +2531,26 @@
               "demoUrl": "https://www.youtube.com/results?search_query=Scapular%20push-ups%20exercise%20mobility",
               "imageUrl": null,
               "demoAnimUrl": "/demos/wu-scap-pushup.webp"
+            },
+            {
+              "id": "wu-arm-circles",
+              "name": "Arm circles",
+              "slot": "warmup",
+              "phase": "warmup",
+              "sets": 1,
+              "repsDisplay": "35s",
+              "rest": 10,
+              "workDuration": 35,
+              "isTimeBased": true,
+              "primary": [
+                "shoulders",
+                "chest",
+                "back"
+              ],
+              "progression": "Small to large circles, both directions",
+              "demoUrl": "https://www.youtube.com/results?search_query=Arm%20circles%20exercise%20mobility",
+              "imageUrl": null,
+              "demoAnimUrl": "/demos/wu-arm-circles.webp"
             },
             {
               "id": "wu-band-disloc",
@@ -2569,28 +2572,28 @@
               "demoAnimUrl": "/demos/wu-band-disloc.webp"
             },
             {
-              "id": "mountain-climbers",
-              "name": "Mountain Climbers",
-              "slot": "core",
+              "id": "push-up",
+              "name": "Push-Up",
+              "slot": "push",
               "phase": "work",
               "sets": 6,
-              "repsDisplay": "22-32",
+              "repsDisplay": "12-17",
               "rest": 30,
               "workDuration": 30,
               "isTimeBased": false,
               "primary": [
-                "core",
+                "chest",
                 "shoulders",
-                "legs"
+                "triceps"
               ],
               "progression": "Chase a strong pump with controlled form; add reps or a small load when the top of the range feels easy.",
-              "demoUrl": "https://exrx.net/WeightExercises/Plyometrics/BWMountainClimber",
-              "imageUrl": "https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/Mountain_Climbers/0.jpg",
-              "demoAnimUrl": "/demos/mountain-climbers.webp"
+              "demoUrl": "https://exrx.net/WeightExercises/PectoralSternal/BWPushup",
+              "imageUrl": null,
+              "demoAnimUrl": "/demos/push-up.webp"
             },
             {
-              "id": "pushups-close-and-wide-hand-positions",
-              "name": "Pushups (Close and Wide Hand Positions)",
+              "id": "pushups",
+              "name": "Pushups",
               "slot": "push",
               "phase": "work",
               "sets": 6,
@@ -2602,9 +2605,9 @@
                 "chest"
               ],
               "progression": "Chase a strong pump with controlled form; add reps or a small load when the top of the range feels easy.",
-              "demoUrl": "https://www.youtube.com/results?search_query=Pushups%20%28Close%20and%20Wide%20Hand%20Positions%29%20exercise",
-              "imageUrl": "https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/Pushups_Close_and_Wide_Hand_Positions/0.jpg",
-              "demoAnimUrl": "/demos/pushups-close-and-wide-hand-positions.webp"
+              "demoUrl": "https://www.youtube.com/results?search_query=Pushups%20exercise",
+              "imageUrl": "https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/Pushups/0.jpg",
+              "demoAnimUrl": "/demos/pushups.webp"
             },
             {
               "id": "cd-chest-door",
@@ -2626,28 +2629,8 @@
               "demoAnimUrl": "/demos/cd-chest-door.webp"
             },
             {
-              "id": "cd-knees-chest",
-              "name": "Knees to chest",
-              "slot": "cooldown",
-              "phase": "cooldown",
-              "sets": 1,
-              "repsDisplay": "40s",
-              "rest": 10,
-              "workDuration": 40,
-              "isTimeBased": true,
-              "primary": [
-                "core",
-                "back",
-                "glutes"
-              ],
-              "progression": "Supine hug knees, rock gently",
-              "demoUrl": "https://www.youtube.com/results?search_query=Knees%20to%20chest%20exercise%20mobility",
-              "imageUrl": null,
-              "demoAnimUrl": "/demos/cd-knees-chest.webp"
-            },
-            {
-              "id": "cd-cobra",
-              "name": "Prone press-up / cobra",
+              "id": "cd-tricep-oh",
+              "name": "Overhead triceps stretch",
               "slot": "cooldown",
               "phase": "cooldown",
               "sets": 1,
@@ -2656,13 +2639,33 @@
               "workDuration": 35,
               "isTimeBased": true,
               "primary": [
-                "core",
-                "back"
+                "triceps",
+                "shoulders"
               ],
-              "progression": "Gentle extension, hips stay down",
-              "demoUrl": "https://www.youtube.com/results?search_query=Prone%20press-up%20%2F%20cobra%20exercise%20mobility",
+              "progression": "Elbow to ceiling, light pressure on elbow",
+              "demoUrl": "https://www.youtube.com/results?search_query=Overhead%20triceps%20stretch%20exercise%20mobility",
               "imageUrl": null,
-              "demoAnimUrl": "/demos/cd-cobra.webp"
+              "demoAnimUrl": "/demos/cd-tricep-oh.webp"
+            },
+            {
+              "id": "cd-child-pose",
+              "name": "Child\u2019s pose",
+              "slot": "cooldown",
+              "phase": "cooldown",
+              "sets": 1,
+              "repsDisplay": "45s",
+              "rest": 10,
+              "workDuration": 45,
+              "isTimeBased": true,
+              "primary": [
+                "back",
+                "shoulders",
+                "hips"
+              ],
+              "progression": "Hips to heels, arms reach forward, relax",
+              "demoUrl": "https://www.youtube.com/results?search_query=Child%E2%80%99s%20pose%20exercise%20mobility",
+              "imageUrl": null,
+              "demoAnimUrl": "/demos/cd-child-pose.webp"
             }
           ],
           "note": ""
@@ -2771,8 +2774,8 @@
               "demoAnimUrl": "/demos/standing-towel-triceps-extension.webp"
             },
             {
-              "id": "dips-triceps-version",
-              "name": "Dips - Triceps Version",
+              "id": "body-tricep-press",
+              "name": "Body Tricep Press",
               "slot": "push",
               "phase": "work",
               "sets": 6,
@@ -2784,9 +2787,9 @@
                 "triceps"
               ],
               "progression": "Chase a strong pump with controlled form; add reps or a small load when the top of the range feels easy.",
-              "demoUrl": "https://exrx.net/WeightExercises/Triceps/BWTricepsDip",
-              "imageUrl": "https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/Dips_-_Triceps_Version/0.jpg",
-              "demoAnimUrl": "/demos/dips-triceps-version.webp"
+              "demoUrl": "https://www.youtube.com/results?search_query=Body%20Tricep%20Press%20exercise",
+              "imageUrl": "https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/Body_Tricep_Press/0.jpg",
+              "demoAnimUrl": "/demos/body-tricep-press.webp"
             },
             {
               "id": "cd-forearm-stretch",
@@ -2883,7 +2886,7 @@
           "day": "Monday",
           "focus": "Chest",
           "sessionStyle": "strength",
-          "estimatedMinutes": 22,
+          "estimatedMinutes": 19,
           "exercises": [
             {
               "id": "wu-jacks",
@@ -3017,8 +3020,8 @@
               "demoAnimUrl": "/demos/push-up-wide.webp"
             },
             {
-              "id": "plyo-push-up",
-              "name": "Plyo Push-up",
+              "id": "isometric-wipers",
+              "name": "Isometric Wipers",
               "slot": "push",
               "phase": "work",
               "sets": 2,
@@ -3030,29 +3033,9 @@
                 "chest"
               ],
               "progression": "Deload: use lighter loads (~60% effort). Stop well short of failure and prioritize recovery.",
-              "demoUrl": "https://exrx.net/WeightExercises/PectoralSternal/BWPushup",
-              "imageUrl": "https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/Plyo_Push-up/0.jpg",
-              "demoAnimUrl": "/demos/plyo-push-up.webp"
-            },
-            {
-              "id": "push-up",
-              "name": "Push-Up",
-              "slot": "push",
-              "phase": "work",
-              "sets": 2,
-              "repsDisplay": "9-14",
-              "rest": 40,
-              "workDuration": 30,
-              "isTimeBased": false,
-              "primary": [
-                "chest",
-                "shoulders",
-                "triceps"
-              ],
-              "progression": "Deload: use lighter loads (~60% effort). Stop well short of failure and prioritize recovery.",
-              "demoUrl": "https://exrx.net/WeightExercises/PectoralSternal/BWPushup",
-              "imageUrl": null,
-              "demoAnimUrl": "/demos/push-up.webp"
+              "demoUrl": "https://www.youtube.com/results?search_query=Isometric%20Wipers%20exercise",
+              "imageUrl": "https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/Isometric_Wipers/0.jpg",
+              "demoAnimUrl": "/demos/isometric-wipers.webp"
             },
             {
               "id": "cd-chest-door",
@@ -3074,27 +3057,8 @@
               "demoAnimUrl": "/demos/cd-chest-door.webp"
             },
             {
-              "id": "cd-tricep-oh",
-              "name": "Overhead triceps stretch",
-              "slot": "cooldown",
-              "phase": "cooldown",
-              "sets": 1,
-              "repsDisplay": "35s",
-              "rest": 10,
-              "workDuration": 35,
-              "isTimeBased": true,
-              "primary": [
-                "triceps",
-                "shoulders"
-              ],
-              "progression": "Elbow to ceiling, light pressure on elbow",
-              "demoUrl": "https://www.youtube.com/results?search_query=Overhead%20triceps%20stretch%20exercise%20mobility",
-              "imageUrl": null,
-              "demoAnimUrl": "/demos/cd-tricep-oh.webp"
-            },
-            {
-              "id": "cd-thread-needle",
-              "name": "Thread the needle",
+              "id": "cd-knees-chest",
+              "name": "Knees to chest",
               "slot": "cooldown",
               "phase": "cooldown",
               "sets": 1,
@@ -3103,13 +3067,33 @@
               "workDuration": 40,
               "isTimeBased": true,
               "primary": [
+                "core",
                 "back",
-                "shoulders"
+                "glutes"
               ],
-              "progression": "On all fours, thread arm under; both sides",
-              "demoUrl": "https://www.youtube.com/results?search_query=Thread%20the%20needle%20exercise%20mobility",
+              "progression": "Supine hug knees, rock gently",
+              "demoUrl": "https://www.youtube.com/results?search_query=Knees%20to%20chest%20exercise%20mobility",
               "imageUrl": null,
-              "demoAnimUrl": "/demos/cd-thread-needle.webp"
+              "demoAnimUrl": "/demos/cd-knees-chest.webp"
+            },
+            {
+              "id": "cd-cobra",
+              "name": "Prone press-up / cobra",
+              "slot": "cooldown",
+              "phase": "cooldown",
+              "sets": 1,
+              "repsDisplay": "35s",
+              "rest": 10,
+              "workDuration": 35,
+              "isTimeBased": true,
+              "primary": [
+                "core",
+                "back"
+              ],
+              "progression": "Gentle extension, hips stay down",
+              "demoUrl": "https://www.youtube.com/results?search_query=Prone%20press-up%20%2F%20cobra%20exercise%20mobility",
+              "imageUrl": null,
+              "demoAnimUrl": "/demos/cd-cobra.webp"
             }
           ],
           "note": ""
@@ -3367,8 +3351,8 @@
               "demoAnimUrl": "/demos/wu-bw-squat.webp"
             },
             {
-              "id": "chair-squat",
-              "name": "Chair Squat",
+              "id": "double-leg-butt-kick",
+              "name": "Double Leg Butt Kick",
               "slot": "legs",
               "phase": "work",
               "sets": 2,
@@ -3380,9 +3364,9 @@
                 "quadriceps"
               ],
               "progression": "Deload: use lighter loads (~60% effort). Stop well short of failure and prioritize recovery.",
-              "demoUrl": "https://www.youtube.com/results?search_query=Chair%20Squat%20exercise",
-              "imageUrl": "https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/Chair_Squat/0.jpg",
-              "demoAnimUrl": "/demos/chair-squat.webp"
+              "demoUrl": "https://www.youtube.com/results?search_query=Double%20Leg%20Butt%20Kick%20exercise",
+              "imageUrl": "https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/Double_Leg_Butt_Kick/0.jpg",
+              "demoAnimUrl": "/demos/double-leg-butt-kick.webp"
             },
             {
               "id": "leg-lift",
@@ -3403,8 +3387,8 @@
               "demoAnimUrl": "/demos/leg-lift.webp"
             },
             {
-              "id": "scissors-jump",
-              "name": "Scissors Jump",
+              "id": "single-leg-butt-kick",
+              "name": "Single Leg Butt Kick",
               "slot": "legs",
               "phase": "work",
               "sets": 2,
@@ -3416,9 +3400,9 @@
                 "quadriceps"
               ],
               "progression": "Deload: use lighter loads (~60% effort). Stop well short of failure and prioritize recovery.",
-              "demoUrl": "https://www.youtube.com/results?search_query=Scissors%20Jump%20exercise",
-              "imageUrl": "https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/Scissors_Jump/0.jpg",
-              "demoAnimUrl": "/demos/scissors-jump.webp"
+              "demoUrl": "https://www.youtube.com/results?search_query=Single%20Leg%20Butt%20Kick%20exercise",
+              "imageUrl": "https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/Single_Leg_Butt_Kick/0.jpg",
+              "demoAnimUrl": "/demos/single-leg-butt-kick.webp"
             },
             {
               "id": "bodyweight-squat",

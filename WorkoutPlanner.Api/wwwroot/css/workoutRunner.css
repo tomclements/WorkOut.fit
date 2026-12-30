@@ -934,6 +934,16 @@ body.work-phase #pausedOverlay:not(.hidden) {
   justify-content: center !important;
   gap: 1rem !important;
   margin: 0 !important;
+  padding: 1rem !important;
+  overflow-y: auto !important;
+}
+
+#pausedSwapPicker,
+#restPausedSwapPicker {
+  width: min(100%, 28rem);
+  max-height: 55vh;
+  overflow-y: auto;
+  flex-shrink: 1;
 }
 
 body.work-phase #pausedOverlay:not(.hidden) .text-xl {
@@ -960,6 +970,8 @@ body.rest-phase #restPausedOverlay:not(.hidden) {
   justify-content: center !important;
   gap: 1rem !important;
   margin: 0 !important;
+  padding: 1rem !important;
+  overflow-y: auto !important;
 }
 
 body.rest-phase #restPausedOverlay:not(.hidden) .text-xl {
@@ -973,6 +985,22 @@ body.rest-phase #restPausedOverlay:not(.hidden) button {
   padding-left: 3rem !important;
   padding-right: 3rem !important;
   border-radius: 1rem !important;
+}
+
+body.work-phase #pausedOverlay:not(.hidden) #pausedSwapPicker .swap-alternative,
+body.rest-phase #restPausedOverlay:not(.hidden) #restPausedSwapPicker .swap-alternative {
+  min-height: 2.75rem !important;
+  font-size: 1.125rem !important;
+  padding: 0.625rem 0.75rem !important;
+  border-radius: 0.5rem !important;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#pausedSwapAlternatives,
+#restPausedSwapAlternatives {
+  min-width: 0;
+  max-width: 100%;
 }
 
 body.quit-sheet-open #pausedOverlay:not(.hidden),
@@ -1460,6 +1488,12 @@ body.rest-phase #restScreen #restPausedOverlay:not(.hidden) .text-xl {
   min-width: 3.5rem;
   max-width: 6rem;
   width: auto;
+}
+#previewMoves .day-exercise-edit {
+  min-height: 2.75rem;
+}
+#previewMoves .day-exercise-move {
+  min-width: 2.75rem;
 }
 #activeScreen #pausedOverlay .text-xl,
 #restScreen #restPausedOverlay .text-xl {
