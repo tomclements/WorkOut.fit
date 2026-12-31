@@ -67,6 +67,7 @@ function loadRunner() {
   const values = new Map();
   const fetchCalls = [];
   const toastCalls = [];
+  const historyCalls = [];
   const localStorage = {
     getItem(key) { return values.has(key) ? values.get(key) : null; },
     setItem(key, value) { values.set(key, String(value)); },
@@ -76,7 +77,12 @@ function loadRunner() {
   const window = {
     document,
     location: { search: '', pathname: '/workout.html', href: 'https://example.com/workout.html', replace() {} },
-    history: { replaceState() {}, pushState() {}, back() {} },
+    history: {
+      state: null,
+      replaceState(state) { this.state = state; historyCalls.push({ type: 'replace', state }); },
+      pushState(state) { this.state = state; historyCalls.push({ type: 'push', state }); },
+      back() { this.state = null; historyCalls.push({ type: 'back' }); }
+    },
     localStorage,
     navigator,
     addEventListener() {},
@@ -135,6 +141,7 @@ function loadRunner() {
   context.storageValues = values;
   context.fetchCalls = fetchCalls;
   context.toastCalls = toastCalls;
+  context.historyCalls = historyCalls;
   return context;
 }
 
@@ -246,7 +253,7 @@ function flushPreviewRender() {
   return new Promise(resolve => setImmediate(resolve));
 }
 
-test('setup preview exposes large edit controls only for working exercises', async () => {
+test('setup preview is read-only and Edit exposes large controls only for working exercises', async () => {
   const runner = loadRunner();
   const plan = planWith([
     exercise('warm', { phase: 'warmup' }),
@@ -261,31 +268,75 @@ test('setup preview exposes large edit controls only for working exercises', asy
   });
 
   await runner.renderDayPreview();
-  const html = runner.document.getElementById('previewMoves').innerHTML;
+  const previewHtml = runner.document.getElementById('previewMoves').innerHTML;
+  assert.ok(!previewHtml.includes('>Swap</button>'));
+  assert.ok(!previewHtml.includes('>Remove</button>'));
+  assert.ok(!previewHtml.includes('data-edit-action='));
+  assert.ok(!previewHtml.includes('data-preview-action='));
+  assert.ok(workoutHtml.includes('id="editWorkoutBtn"'));
+  assert.match(workoutHtml, /<section id="editWorkoutScreen" class="runner-screen edit-workout-screen/);
+  assert.ok(workoutHtml.includes('id="editWorkoutDoneBtn"'));
+  assert.ok(workoutHtml.includes('id="editWorkoutMoves"'));
+
+  runner.openEditWorkout();
+  assert.equal(vm.runInContext('editWorkoutOpen', runner), true);
+  assert.equal(runner.document.getElementById('editWorkoutScreen').classList.contains('active'), true);
+  assert.equal(runner.document.getElementById('setupScreen').classList.contains('active'), false);
+  assert.equal(runner.historyCalls.at(-1).state.runnerWorkoutEdit, true);
+
+  const html = runner.document.getElementById('editWorkoutMoves').innerHTML;
   assert.equal((html.match(/>Swap<\/button>/g) || []).length, 2);
   assert.equal((html.match(/>Remove<\/button>/g) || []).length, 2);
-  assert.ok(html.includes('id="previewSwapBtn-1" data-preview-action="swap" data-exercise-index="1"'));
-  assert.ok(html.includes('id="previewSwapBtn-2" data-preview-action="swap" data-exercise-index="2"'));
-  assert.ok(!html.includes('id="previewSwapBtn-0"'));
-  assert.ok(!html.includes('id="previewSwapBtn-3"'));
+  assert.ok(html.includes('id="editSwapBtn-1" data-edit-action="swap" data-exercise-index="1"'));
+  assert.ok(html.includes('id="editSwapBtn-2" data-edit-action="swap" data-exercise-index="2"'));
+  assert.ok(!html.includes('id="editSwapBtn-0"'));
+  assert.ok(!html.includes('id="editSwapBtn-3"'));
+  assert.equal((html.match(/>Locked<\/div>/g) || []).length, 2);
   assert.ok(!html.includes('onclick='));
-  assert.ok(html.includes('min-h-[2.75rem]'));
-  assert.match(workoutCss, /#previewMoves \.day-exercise-edit \{\s*min-height: 2\.75rem;/);
-  assert.match(workoutCss, /#previewMoves \.day-exercise-move \{\s*min-width: 2\.75rem;/);
+  assert.ok(html.includes('min-h-[3rem]'));
+  assert.match(workoutCss, /#editWorkoutMoves \.edit-workout-action \{\s*min-height: 48px;/);
+  assert.match(workoutCss, /#editWorkoutMoves \.edit-workout-move \{\s*min-width: 48px;/);
   assert.match(html, /data-direction="-1" disabled/);
   assert.match(html, /data-direction="1" disabled/);
 
-  await runner.openSwapPicker(1, 'previewSwapPicker');
-  const picker = runner.document.getElementById('previewSwapPicker-1');
+  await runner.openSwapPicker(1, 'editSwapPicker');
+  const picker = runner.document.getElementById('editSwapPicker-1');
   assert.equal(picker.classList.contains('hidden'), false);
   assert.ok(picker.innerHTML.includes('ALT'));
   assert.ok(picker.innerHTML.includes('data-swap-choice="alt"'));
   assert.ok(!picker.innerHTML.includes('data-swap-choice="b"'));
   assert.ok(picker.innerHTML.includes('type="search"'));
+  assert.ok(picker.innerHTML.includes('class="swap-alternative-filter'));
   assert.ok(!picker.innerHTML.includes('onclick='));
+
+  runner.closeEditWorkout({ fromPopstate: true });
+  assert.equal(vm.runInContext('editWorkoutOpen', runner), false);
+  assert.equal(runner.document.getElementById('editWorkoutScreen').classList.contains('active'), false);
+  assert.equal(runner.document.getElementById('setupScreen').classList.contains('active'), true);
 });
 
-test('setup swap, reorder, and remove persist and Start uses the edited day', async () => {
+test('Edit Done and browser back both return to the workout preview', async () => {
+  const runner = loadRunner();
+  seedPlan(runner, planWith([exercise('a'), exercise('b')]), {
+    a: catalogExercise('a'),
+    b: catalogExercise('b')
+  });
+
+  runner.openEditWorkout();
+  runner.closeEditWorkout();
+  assert.equal(runner.historyCalls.at(-1).type, 'back');
+  assert.equal(runner.document.getElementById('setupScreen').classList.contains('active'), true);
+
+  runner.openEditWorkout();
+  runner.window.history.state = null;
+  runner.handleRunnerPopstate();
+  assert.equal(vm.runInContext('editWorkoutOpen', runner), false);
+  assert.equal(runner.document.getElementById('setupScreen').classList.contains('active'), true);
+  assert.equal(runner.document.getElementById('editWorkoutScreen').classList.contains('active'), false);
+  await flushPreviewRender();
+});
+
+test('Edit screen swap, reorder, and remove persist, show in preview, and Start uses the edited day', async () => {
   const runner = loadRunner();
   const plan = planWith([
     exercise('warm', { phase: 'warmup' }),
@@ -301,10 +352,20 @@ test('setup swap, reorder, and remove persist and Start uses the edited day', as
     alt: catalogExercise('alt')
   });
 
+  runner.openEditWorkout();
   assert.equal(runner.swapDayExercise(2, 'alt'), true);
   assert.equal(runner.moveDayExercise(2, 1), true);
   assert.equal(runner.removeDayExercise(1), true);
   assert.deepEqual(selectedIds(runner), ['warm', 'c', 'alt', 'cool']);
+
+  runner.closeEditWorkout({ fromPopstate: true });
+  await flushPreviewRender();
+  const previewHtml = runner.document.getElementById('previewMoves').innerHTML;
+  assert.ok(previewHtml.indexOf('C</span>') >= 0);
+  assert.ok(previewHtml.indexOf('ALT</span>') >= 0);
+  assert.ok(previewHtml.indexOf('C</span>') < previewHtml.indexOf('ALT</span>'));
+  assert.ok(!previewHtml.includes('B</span>'));
+  assert.ok(!previewHtml.includes('data-edit-action='));
 
   const persisted = JSON.parse(runner.localStorage.getItem('workoutPlan'));
   assert.deepEqual(persisted.plan[0].days[0].exercises.map(ex => ex.id), ['warm', 'c', 'alt', 'cool']);
@@ -320,7 +381,7 @@ test('setup swap, reorder, and remove persist and Start uses the edited day', as
   assert.deepEqual(started.map(ex => ex.id), ['warm', 'c', 'alt', 'cool']);
 });
 
-test('setup edits cannot remove the last working exercise or move across mobility', () => {
+test('Edit screen locks mobility and cannot remove the last working exercise or move across mobility', () => {
   const runner = loadRunner();
   seedPlan(runner, planWith([
     exercise('warm', { phase: 'warmup' }),
@@ -328,6 +389,11 @@ test('setup edits cannot remove the last working exercise or move across mobilit
     exercise('cool', { phase: 'cooldown' })
   ]), { a: catalogExercise('a'), alt: catalogExercise('alt') });
 
+  runner.openEditWorkout();
+  const html = runner.document.getElementById('editWorkoutMoves').innerHTML;
+  assert.match(html, /id="editRemoveBtn-1" data-edit-action="remove" data-exercise-index="1" disabled/);
+  assert.ok(!html.includes('id="editSwapBtn-0"'));
+  assert.ok(!html.includes('id="editSwapBtn-2"'));
   assert.equal(runner.removeDayExercise(1), false);
   assert.equal(runner.moveDayExercise(1, -1), false);
   assert.equal(runner.moveDayExercise(1, 1), false);
@@ -513,6 +579,32 @@ test('paused markup offers swap and cancellation on work and rest overlays', () 
   assert.ok(!workoutHtml.includes('onclick="openPausedSwapPicker()"'));
   assert.ok(!workoutHtml.includes('onclick="closePausedSwapPicker()"'));
   assert.match(workoutCss, /#pausedSwapPicker \.swap-alternative,[\s\S]*?font-size: 1\.125rem !important;/);
+});
+
+test('QA Bug 44: paused and Edit swap filters have readable text and placeholders in light and dark modes', () => {
+  const lightRule = workoutCss.match(/\.swap-alternative-filter\s*\{([^}]*)\}/);
+  assert.ok(lightRule, 'shared filter rule exists');
+  assert.match(lightRule[1], /background:\s*#ffffff\s*!important/);
+  assert.match(lightRule[1], /color:\s*#111827\s*!important/);
+  assert.match(lightRule[1], /min-height:\s*44px/);
+  const lightPlaceholder = workoutCss.match(/\.swap-alternative-filter::placeholder\s*\{([^}]*)\}/);
+  assert.ok(lightPlaceholder);
+  assert.match(lightPlaceholder[1], /color:\s*#4b5563\s*!important/);
+  assert.match(lightPlaceholder[1], /opacity:\s*1/);
+
+  const darkRule = workoutCss.match(/body\.high-contrast input\.swap-alternative-filter\s*\{([^}]*)\}/);
+  assert.ok(darkRule, 'dark filter rule exists');
+  assert.match(darkRule[1], /background:\s*#1c2430\s*!important/);
+  assert.match(darkRule[1], /color:\s*#f3f4f6\s*!important/);
+  const darkPlaceholder = workoutCss.match(/body\.high-contrast input\.swap-alternative-filter::placeholder\s*\{([^}]*)\}/);
+  assert.ok(darkPlaceholder);
+  assert.match(darkPlaceholder[1], /color:\s*#c5ccd6\s*!important/);
+
+  const runner = loadRunner();
+  const paused = runner.document.getElementById('pausedSwapAlternatives');
+  runner.renderSwapPickerContents(paused, [catalogExercise('alt')], 'pausedSwapAlternatives-list', () => {});
+  assert.ok(paused.innerHTML.includes('placeholder="Filter alternatives"'));
+  assert.ok(paused.innerHTML.includes('class="swap-alternative-filter'));
 });
 
 test('preview renders saved weights first, last loads second, and preserves intentional blanks', async () => {
@@ -781,14 +873,15 @@ test('alternatives include Wall Sit, expand umbrella muscles, rank relevance, an
   assert.ok(alternatives.includes('wall-sit'));
   assert.equal(alternatives.at(-1), 'zz-late-match');
 
-  await runner.openSwapPicker(0, 'previewSwapPicker');
-  const html = runner.document.getElementById('previewSwapPicker-0').innerHTML;
+  runner.openEditWorkout();
+  await runner.openSwapPicker(0, 'editSwapPicker');
+  const html = runner.document.getElementById('editSwapPicker-0').innerHTML;
   assert.equal((html.match(/data-swap-choice=/g) || []).length, 15);
   assert.ok(html.includes('placeholder="Filter alternatives"'));
   assert.ok(html.includes('data-swap-choice="wall-sit"'));
   assert.ok(!html.includes('data-swap-choice="zz-late-match"'));
 
-  const listId = 'previewSwapPicker-0-alternatives';
+  const listId = 'editSwapPicker-0-alternatives';
   const filter = runner.document.getElementById(listId + '-filter');
   filter.value = 'beyond cap';
   filter.listeners.input[0]();
@@ -915,13 +1008,14 @@ test('paused picker loads an unloaded catalog on demand', async () => {
   assert.ok(runner.document.getElementById('pausedSwapAlternatives').innerHTML.includes('ALT'));
 });
 
-test('preview Remove offers an Undo action that restores and persists the exercise', () => {
+test('Edit screen Remove offers an Undo action that restores and persists the exercise', () => {
   const runner = loadRunner();
   seedPlan(runner, planWith([exercise('a'), exercise('b')]), {
     a: catalogExercise('a'),
     b: catalogExercise('b')
   });
 
+  runner.openEditWorkout();
   assert.equal(runner.removeDayExercise(0), true);
   assert.deepEqual(selectedIds(runner), ['b']);
   const undo = runner.document.getElementById('siteToast').lastAppended;

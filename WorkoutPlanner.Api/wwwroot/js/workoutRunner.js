@@ -34,6 +34,8 @@ let pauseAccumulatedMs = 0;
 let ignoreVisibilityUntil = 0;
 let phaseBusy = false;
 let demoViewOpen = false;
+let editWorkoutOpen = false;
+let editWorkoutOpener = null;
 let Engine = window.RunnerEngine || null;
 let OverflowSettings = window.OverflowSettings || null;
 let StartWeightGate = window.StartWeightGate || null;
@@ -143,6 +145,7 @@ let overflowWeightRowSync = null;
 let sessionSourceDaySignature = null;
 
 const setupScreen = document.getElementById('setupScreen');
+const editWorkoutScreen = document.getElementById('editWorkoutScreen');
 const activeScreen = document.getElementById('activeScreen');
 const restScreen = document.getElementById('restScreen');
 const finishScreen = document.getElementById('finishScreen');
@@ -643,6 +646,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (e.target === movesListModal) closeMovesList();
   });
   wire(byId('analyzeBtn'), 'click', openAnalyze);
+  wire(byId('editWorkoutBtn'), 'click', openEditWorkout);
+  wire(byId('editWorkoutDoneBtn'), 'click', () => closeEditWorkout());
   wire(byId('closeAnalyze'), 'click', closeAnalyzeModal);
   wire(byId('analyzeModal'), 'click', (e) => {
     if (e.target === byId('analyzeModal')) closeAnalyzeModal();
@@ -655,10 +660,8 @@ document.addEventListener('DOMContentLoaded', () => {
   wire(byId('demoBackBtn'), 'click', () => closeDemoView());
   wire(byId('demoCloseBtn'), 'click', () => closeDemoView());
 
-  // Demo view history navigation
-  wire(window, 'popstate', () => {
-    if (demoViewOpen) closeDemoView({ fromPopstate: true });
-  });
+  // Full-screen demo and workout editor history navigation
+  wire(window, 'popstate', handleRunnerPopstate);
 
   // Space / Enter: skip work/rest
   wire(document, 'keydown', (e) => {
@@ -681,6 +684,10 @@ document.addEventListener('DOMContentLoaded', () => {
   // Escape closes the overflow modal, quit sheet, or demo view
   wire(document, 'keydown', (e) => {
     if (e.key !== 'Escape') return;
+    if (editWorkoutOpen) {
+      closeEditWorkout();
+      return;
+    }
     if (demoViewOpen) {
       closeDemoView();
       return;
@@ -1467,29 +1474,98 @@ function dayExerciseEditControls(day, index, workingCount) {
   const canMoveUp = index > 0 && !isMobilityExercise(day.exercises[index - 1]);
   const canMoveDown = index + 1 < day.exercises.length && !isMobilityExercise(day.exercises[index + 1]);
   const canRemove = workingCount > 1;
-  const moveClass = 'day-exercise-edit day-exercise-move min-h-[2.75rem] min-w-[2.75rem] px-3 py-2 rounded-md border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 font-semibold touch-manipulation';
-  return `<div class="mt-2 flex flex-wrap items-center gap-2">
-    <button type="button" id="previewSwapBtn-${index}" data-preview-action="swap" data-exercise-index="${index}" class="day-exercise-edit min-h-[2.75rem] px-4 py-2 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold touch-manipulation">Swap</button>
-    <button type="button" id="previewMoveUpBtn-${index}" data-preview-action="move" data-exercise-index="${index}" data-direction="-1" ${canMoveUp ? '' : 'disabled'} aria-label="Move ${escapeHtmlRunner(ex.name)} up" class="${moveClass} ${canMoveUp ? '' : 'opacity-40 cursor-not-allowed'}">&uarr;</button>
-    <button type="button" id="previewMoveDownBtn-${index}" data-preview-action="move" data-exercise-index="${index}" data-direction="1" ${canMoveDown ? '' : 'disabled'} aria-label="Move ${escapeHtmlRunner(ex.name)} down" class="${moveClass} ${canMoveDown ? '' : 'opacity-40 cursor-not-allowed'}">&darr;</button>
-    <button type="button" id="previewRemoveBtn-${index}" data-preview-action="remove" data-exercise-index="${index}" ${canRemove ? '' : 'disabled'} class="day-exercise-edit min-h-[2.75rem] px-4 py-2 rounded-md border border-red-200 bg-white hover:bg-red-50 text-red-700 text-xs font-semibold touch-manipulation ${canRemove ? '' : 'opacity-40 cursor-not-allowed'}">Remove</button>
+  const moveClass = 'edit-workout-action edit-workout-move min-h-[3rem] min-w-[3rem] px-3 py-2 rounded-md border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 font-semibold touch-manipulation';
+  return `<div class="edit-workout-controls mt-3 flex flex-wrap items-center gap-2">
+    <button type="button" id="editSwapBtn-${index}" data-edit-action="swap" data-exercise-index="${index}" class="edit-workout-action min-h-[3rem] px-4 py-2 rounded-md bg-blue-600 hover:bg-blue-700 text-white font-semibold touch-manipulation">Swap</button>
+    <button type="button" id="editMoveUpBtn-${index}" data-edit-action="move" data-exercise-index="${index}" data-direction="-1" ${canMoveUp ? '' : 'disabled'} aria-label="Move ${escapeHtmlRunner(ex.name)} up" class="${moveClass} ${canMoveUp ? '' : 'opacity-40 cursor-not-allowed'}">&uarr;</button>
+    <button type="button" id="editMoveDownBtn-${index}" data-edit-action="move" data-exercise-index="${index}" data-direction="1" ${canMoveDown ? '' : 'disabled'} aria-label="Move ${escapeHtmlRunner(ex.name)} down" class="${moveClass} ${canMoveDown ? '' : 'opacity-40 cursor-not-allowed'}">&darr;</button>
+    <button type="button" id="editRemoveBtn-${index}" data-edit-action="remove" data-exercise-index="${index}" ${canRemove ? '' : 'disabled'} class="edit-workout-action min-h-[3rem] px-4 py-2 rounded-md border border-red-200 bg-white hover:bg-red-50 text-red-700 font-semibold touch-manipulation ${canRemove ? '' : 'opacity-40 cursor-not-allowed'}">Remove</button>
   </div>
-  <div id="previewSwapPicker-${index}" class="hidden mt-2 space-y-2"></div>`;
+  <div id="editSwapPicker-${index}" class="hidden mt-2 space-y-2"></div>`;
 }
 
-function wirePreviewEditControls(moves) {
+function renderEditWorkoutMoves() {
+  const day = previewSelectedDay();
+  const moves = document.getElementById('editWorkoutMoves');
+  const dayLabel = document.getElementById('editWorkoutDay');
+  if (!day || day.type !== 'workout' || !moves) return;
+  if (dayLabel) dayLabel.textContent = `${day.day}${day.focus ? ` · ${day.focus}` : ''}`;
+  const workingCount = (day.exercises || []).filter(ex => !isMobilityExercise(ex)).length;
+  moves.innerHTML = (day.exercises || []).map((ex, index) => {
+    const phase = exercisePhase(ex);
+    const mobility = isMobilityExercise(ex);
+    const tag = mobility
+      ? `<span class="text-[10px] font-semibold uppercase tracking-wide ${phase === 'warmup' ? 'bg-amber-100 text-amber-900' : 'bg-teal-100 text-teal-900'} px-1.5 py-0.5 rounded">${phase === 'warmup' ? 'Warm-up' : 'Cool-down'}</span>`
+      : '<span class="text-[10px] font-semibold uppercase tracking-wide bg-blue-100 text-blue-900 px-1.5 py-0.5 rounded">Work</span>';
+    const detail = mobility
+      ? `${ex.workDuration || 30}s`
+      : `${ex.sets} ${day.sessionStyle === 'hiit' ? 'rounds' : 'sets'} × ${ex.repsDisplay || 'target reps'} · ${ex.rest}s rest`;
+    const controls = mobility
+      ? '<div class="edit-workout-locked text-sm text-gray-500 mt-3">Locked</div>'
+      : dayExerciseEditControls(day, index, workingCount);
+    return `<div class="edit-workout-move-card bg-white border border-gray-200 rounded-lg p-3" data-edit-exercise-index="${index}">
+      <div class="edit-workout-move-card__heading">
+        <div class="min-w-0">${tag}<div class="font-semibold mt-1">${escapeHtmlRunner(ex.name)}</div></div>
+        <span class="text-sm text-gray-600 edit-workout-move-card__detail">${escapeHtmlRunner(detail)}</span>
+      </div>
+      ${controls}
+    </div>`;
+  }).join('') || '<p class="text-sm text-gray-500">No moves in this day.</p>';
+  wireEditWorkoutControls(moves);
+}
+
+function wireEditWorkoutControls(moves) {
   if (!moves || moves._editControlsWired) return;
   moves._editControlsWired = true;
   moves.addEventListener('click', event => {
-    const button = event.target.closest('[data-preview-action]');
+    const button = event.target.closest('[data-edit-action]');
     if (!button || button.disabled) return;
     const index = parseInt(button.getAttribute('data-exercise-index'), 10);
     if (!Number.isFinite(index)) return;
-    const action = button.getAttribute('data-preview-action');
-    if (action === 'swap') openSwapPicker(index, 'previewSwapPicker');
+    const action = button.getAttribute('data-edit-action');
+    if (action === 'swap') openSwapPicker(index, 'editSwapPicker');
     if (action === 'move') moveDayExercise(index, parseInt(button.getAttribute('data-direction'), 10));
     if (action === 'remove') removeDayExercise(index);
   });
+}
+
+function openEditWorkout() {
+  const day = previewSelectedDay();
+  if (editWorkoutOpen || !editWorkoutScreen || !day || day.type !== 'workout') return;
+  capturePreviewWorkingWeights(day);
+  editWorkoutOpener = document.activeElement || document.getElementById('editWorkoutBtn');
+  editWorkoutOpen = true;
+  renderEditWorkoutMoves();
+  showScreen(editWorkoutScreen);
+  if (!(history.state && history.state.runnerWorkoutEdit)) {
+    try { history.pushState({ runnerWorkoutEdit: true }, ''); } catch { /* ignore */ }
+  }
+  const doneBtn = document.getElementById('editWorkoutDoneBtn');
+  if (doneBtn && typeof doneBtn.focus === 'function') {
+    try { doneBtn.focus(); } catch { /* ignore */ }
+  }
+}
+
+function closeEditWorkout({ restoreFocus = true, fromPopstate = false } = {}) {
+  if (!editWorkoutOpen) return;
+  editWorkoutOpen = false;
+  showScreen(setupScreen);
+  renderDayPreview();
+  if (!fromPopstate && history.state && history.state.runnerWorkoutEdit) {
+    try { history.back(); } catch { /* ignore */ }
+  }
+  if (restoreFocus) {
+    const opener = editWorkoutOpener || document.getElementById('editWorkoutBtn');
+    if (opener && typeof opener.focus === 'function') {
+      try { opener.focus(); } catch { /* ignore */ }
+    }
+  }
+  editWorkoutOpener = null;
+}
+
+function handleRunnerPopstate() {
+  if (demoViewOpen) closeDemoView({ fromPopstate: true });
+  if (editWorkoutOpen) closeEditWorkout({ fromPopstate: true });
 }
 
 async function ensurePreviewCache() {
@@ -1539,7 +1615,6 @@ async function _renderDayPreviewInner() {
 
   const unit = getRunnerWeightUnit();
   let anyWeightField = false;
-  const workingCount = (day.exercises || []).filter(ex => !isMobilityExercise(ex)).length;
   const rows = (day.exercises || []).map((ex, i) => {
     const phase = (ex.phase || 'work').toLowerCase();
     const isWarmCool = phase === 'warmup' || phase === 'cooldown';
@@ -1606,7 +1681,6 @@ async function _renderDayPreviewInner() {
         <span class="min-w-0">${tag} ${escapeHtmlRunner(ex.name)}</span>
         <span class="text-gray-600 shrink-0 whitespace-nowrap">${detail}</span>
       </div>
-      ${dayExerciseEditControls(day, i, workingCount)}
       ${weightRow}
     </div>`;
   }).join('');
@@ -1623,7 +1697,6 @@ async function _renderDayPreviewInner() {
       </div>`
     : '';
   moves.innerHTML = (rows || '<p class="text-sm text-gray-500">No moves in this day.</p>') + hint + unitToggle;
-  wirePreviewEditControls(moves);
 
   if (anyWeightField) {
     moves.querySelectorAll('[data-runner-unit]').forEach(btn => {
@@ -2054,6 +2127,7 @@ function refreshDayExerciseEdit() {
   const analyzeModal = document.getElementById('analyzeModal');
   const analyzeWasOpen = analyzeModal && !analyzeModal.classList.contains('hidden');
   renderDayPreview();
+  if (editWorkoutOpen) renderEditWorkoutMoves();
   if (analyzeWasOpen) openAnalyze();
 }
 
@@ -2956,16 +3030,18 @@ async function handleVisibilityChange() {
 
 function showScreen(screen) {
   if (screen !== restScreen) closeDemoView({ restoreFocus: false });
-  [setupScreen, activeScreen, restScreen, finishScreen].forEach(s => s.classList.remove('active'));
+  [setupScreen, editWorkoutScreen, activeScreen, restScreen, finishScreen].forEach(s => s.classList.remove('active'));
   screen.classList.add('active');
   document.body.classList.toggle('rest-phase', screen === restScreen);
+  document.body.classList.toggle('edit-workout-open', screen === editWorkoutScreen);
 
   const inSession = screen === activeScreen || screen === restScreen;
+  const editing = screen === editWorkoutScreen;
   // Keep demo flip alive when returning to a screen that has media
   if (typeof setWorkoutChromeVisible === 'function') {
-    setWorkoutChromeVisible(!inSession);
+    setWorkoutChromeVisible(!inSession && !editing);
   } else {
-    document.body.classList.toggle('workout-active', inSession);
+    document.body.classList.toggle('workout-active', inSession || editing);
   }
 }
 

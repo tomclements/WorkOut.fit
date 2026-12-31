@@ -135,9 +135,9 @@ test('static: workout.html and admin.html do not load share.js', () => {
   }
 });
 
-test('static: sw.js bumped to v14 and precaches share.js', () => {
+test('static: sw.js bumped to v15 and precaches share.js', () => {
   const sw = fs.readFileSync(path.join(WWWROOT, 'sw.js'), 'utf8');
-  assert.ok(sw.includes("CACHE_NAME = 'plan4strength-v14'"), 'sw.js cache name must be plan4strength-v14');
+  assert.ok(sw.includes("CACHE_NAME = 'plan4strength-v15'"), 'sw.js cache name must be plan4strength-v15');
   assert.ok(sw.includes("'/js/share.js'"), 'sw.js must precache /js/share.js');
 });
 

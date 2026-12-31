@@ -1489,11 +1489,105 @@ body.rest-phase #restScreen #restPausedOverlay:not(.hidden) .text-xl {
   max-width: 6rem;
   width: auto;
 }
-#previewMoves .day-exercise-edit {
-  min-height: 2.75rem;
+/* ---------- Full-screen pre-start workout editor ---------- */
+.edit-workout-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: #f8fafc;
+  color: #111827;
+  padding: calc(1rem + env(safe-area-inset-top, 0px)) 1rem calc(1.5rem + env(safe-area-inset-bottom, 0px));
 }
-#previewMoves .day-exercise-move {
-  min-width: 2.75rem;
+body.edit-workout-open {
+  overflow: hidden;
+}
+.edit-workout-screen__inner {
+  width: 100%;
+  max-width: 42rem;
+  margin: 0 auto;
+}
+.edit-workout-screen__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+.edit-workout-move-card__heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+}
+.edit-workout-move-card__detail {
+  overflow-wrap: anywhere;
+}
+#editWorkoutMoves .edit-workout-action {
+  min-height: 48px;
+  font-size: 1rem;
+}
+#editWorkoutMoves .edit-workout-move {
+  min-width: 48px;
+}
+#editWorkoutMoves .swap-alternative {
+  min-height: 48px;
+}
+
+/* Paused overlays inherit white text; search inputs need their own surface colors. */
+.swap-alternative-filter {
+  display: block;
+  min-height: 44px;
+  background: #ffffff !important;
+  color: #111827 !important;
+  -webkit-text-fill-color: #111827;
+  caret-color: #111827;
+  border-color: #d1d5db !important;
+  color-scheme: light;
+  font-size: 1.125rem;
+}
+.swap-alternative-filter::placeholder {
+  color: #4b5563 !important;
+  opacity: 1;
+}
+body.high-contrast .edit-workout-screen {
+  background: var(--dm-bg) !important;
+  color: var(--dm-text) !important;
+}
+body.high-contrast input.swap-alternative-filter {
+  background: #1c2430 !important;
+  color: #f3f4f6 !important;
+  -webkit-text-fill-color: #f3f4f6;
+  caret-color: #f3f4f6;
+  border-color: #3d4a5c !important;
+  color-scheme: dark;
+}
+body.high-contrast input.swap-alternative-filter::placeholder {
+  color: #c5ccd6 !important;
+  opacity: 1;
+}
+@media (max-width: 420px) {
+  .edit-workout-screen {
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+  }
+  .edit-workout-move-card__heading {
+    display: block;
+  }
+  .edit-workout-move-card__detail {
+    display: block;
+    margin-top: 0.35rem;
+  }
+  #editWorkoutMoves .edit-workout-controls {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #editWorkoutMoves .edit-workout-action {
+    width: 100%;
+  }
 }
 #activeScreen #pausedOverlay .text-xl,
 #restScreen #restPausedOverlay .text-xl {
